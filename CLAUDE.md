@@ -13,8 +13,8 @@ The project uses uv; Python 3.11 or later.
 ```bash
 uv sync                                   # create .venv from uv.lock
 uv run ttn_mass_provision --help
-uv run ttn_mass_provision -P {password} -vvv          # normal run
-uv run ttn_mass_provision -P {password} -M 192.168.12.5,192.168.12.6 -d
+uv run ttn_mass_provision -v                          # normal run; prompts for the password
+uv run ttn_mass_provision -M 192.168.12.5,192.168.12.6 -d
 uv lock --upgrade                         # or: make lock
 uv build                                  # or: make build; output in dist/
 ```
@@ -40,7 +40,7 @@ The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the lo
 Port numbering: the gateway's jumphost UID is also its reverse-tunnel port. The autossh keepalive port is `(uid - 20000) * 2 + 40000` (`Constants.JUMPHOST_FIRST_UID`, `JUMPHOST_FIRST_KEEPALIVE`). `useradd` gets `UID_MIN=20000`, so the jumphost assigns the UID.
 
 ssh layers:
-- `ConduitSsh` (`conduit_ssh.py`) logs in with `--username` (default `mtadm`) and `--password`, with the ssh agent disabled.
+- `ConduitSsh` (`conduit_ssh.py`) logs in with `--username` (default `mtadm`) and the password, with the ssh agent disabled. `password.py` finds the password: `--password`, `MLINUX_PASSWORD` in the environment, then in `~/.config/ttn_mass_provision/env` (`--env-file`; refused if group or others can access it), then a prompt.
 - `JumphostSsh` (`jumphost_ssh.py`) logs in as the local user through the ssh agent and uses passwordless `sudo`.
 - Both wrap `fabric.Connection`. Their `do()` and `sudo()` return `None` on an exception and a `fabric.Result` (with `warn=True`) otherwise, so callers check `answer == None or not answer.ok`.
 - `--noop` passes `dry=True` only to `sudo()`; read-only `do()` commands still run.
