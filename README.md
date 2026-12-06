@@ -120,7 +120,7 @@ read -rsp 'mLinux password: ' P && echo && \
   > ~/.config/ttn_mass_provision/env ); unset P
 ```
 
-The program takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the file, then the prompt. Avoid `--password`: shell history and `ps` show it.
+The program takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the file, then the prompt. Avoid `--password`: shell history and `ps` show it, and the initial mLinux password is the same on every gateway.
 
 ## Important gotchas
 
