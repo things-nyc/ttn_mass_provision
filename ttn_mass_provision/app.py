@@ -36,6 +36,7 @@ from .constants import Constants
 from .__version__ import __version__
 from .conduit import Conduit
 from .jumphost import Jumphost
+from .orgrepo import GatewayRecord, OrgRepo
 from .settings import Settings
 
 
@@ -55,6 +56,7 @@ class App():
 
         self._load_authorized_keys()
         self._load_ssh_tunnel()
+        self._load_hostvars_template()
 
         # now parse the args
         self.organization : Settings.Organization | None = None
@@ -125,6 +127,14 @@ class App():
 
         self.settings["ssh_tunnel_script"] = [ line.strip() for line in ssh_tunnel_text.splitlines() ]
 
+    # load the template for host_vars files
+    def _load_hostvars_template(self):
+        template_file = importlib_files("ttn_mass_provision").joinpath("hostvars_template.yml")
+        try:
+            self.hostvars_template = template_file.read_text()
+        except Exception as e:
+            raise self.Error(f"Can't read: {template_file}: {e}")
+
     class Error(Exception):
         """ this is the Exception thrown by class App """
         pass
@@ -136,11 +146,6 @@ class App():
     ##########################################################################
 
     def _initialize(self):
-        self.inventory_dir : pathlib.Path = Constants.DEFAULT_INVENTORY_PATH / self.organization.org_dir
-        if not self.inventory_dir.is_dir():
-            self.logger.error("not a directory: %s", str(self.inventory_dir))
-            sys.exit(1)
-
         if len(self.jumphosts) != 1:
             self.logger.error(f"{len(self.jumphosts)=}; can never be zero and for now must be exactly 1")
             sys.exit(1)
@@ -213,6 +218,12 @@ class App():
                         dest="organization",
                         default=Constants.DEFAULT_ORG_NAME,
                         help="default organization name (default %(default)s).")
+        group.add_argument("--group",
+                        dest="group",
+                        help="inventory group for the gateways (default: from settings.json, by whether the gateway has a modem).")
+        group.add_argument("--workdir",
+                        dest="workdir", type=pathlib.Path,
+                        help="directory for the clone of the organization's inventory repository (default: a temporary directory, removed at exit).")
 
 
         options = parser.parse_args()
@@ -516,6 +527,43 @@ class App():
 
         return result
 
+    #####################################################
+    # Record the gateways in the organization's repo    #
+    #####################################################
+    def record_in_org_repo(self) -> bool:
+        logger = self.logger
+        options = self.args
+        jumphost = self.jumphosts[0]
+        records: list[GatewayRecord] = []
+        for conduit in self.conduits:
+            if options.group is not None:
+                group = options.group
+            else:
+                kind = "cellular" if conduit.product_attributes.has_cellular else "ethernet"
+                group = self.organization.default_groups[kind]
+            records.append(GatewayRecord(
+                hostname=conduit.hostname,
+                description=conduit.friendly_name,
+                group=group,
+                remote_port=conduit.get_jumphost_reverse_socket(jumphost),
+                keepalive_port=conduit.get_jumphost_keepalive(jumphost)
+                ))
+
+        repo = OrgRepo(self.organization.repo_url, self.hostvars_template, options, options.workdir)
+        try:
+            repo.clone()
+            changed = repo.apply(records)
+            if not changed:
+                logger.info("the organization's repo already records every gateway")
+                return True
+            url = repo.submit(changed)
+        except OrgRepo.Error as e:
+            logger.error("%s", e)
+            return False
+        if url:
+            print(f"merge request for {len(changed)} gateway(s): {url}")
+        return True
+
     #################################
     # Run the app and return status #
     #################################
@@ -599,6 +647,11 @@ class App():
         # setup the tunnels for each of the gateways
         if not self.setup_jumphost_tunnels_on_gateways():
             logger.error("setup_jumphost_tunnels_on_gateways failed")
+            return 1
+
+        # write host_vars and hosts in the org repo, and open an MR
+        if not self.record_in_org_repo():
+            logger.error("record_in_org_repo failed")
             return 1
 
         logger.info("all done")

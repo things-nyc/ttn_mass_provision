@@ -86,14 +86,24 @@
                 {
                     "description": "The Things Network NY, Inc.",
                     "prefix": "ttn-nyc-",
-                    "org_dir": "org-ttnnyc-gateways",
+                    "repo_url": "git@gitlab-x.mcci.com:client/milkweed/mcgraw/org-ttnnyc-gateways.git",
+                    "default_groups":
+                        {
+                            "cellular": "v3_production_osmlinux5_3_31_basic_cell",
+                            "ethernet": "v3_production_osmlinux5_3_31_basic"
+                        },
                     "jumphosts": [ "jumphost.ttni.tech" ]
                 },
             "ttn-ithaca":
                 {
                     "description": "The Things Network Ithaca",
                     "prefix": "ttn-ithaca-",
-                    "org_dir": "org-ttn-ithaca-gateways",
+                    "repo_url": "git@gitlab-x.mcci.com:client/milkweed/mcgraw/org-ttn-ithaca-gateways.git",
+                    "default_groups":
+                        {
+                            "cellular": "v3_production_osmlinux5_3_31_basic_cell",
+                            "ethernet": "v3_production_osmlinux5_3_31_basic"
+                        },
                     "jumphosts": [ "jumphost.ttni.tech" ]
                 }
         },

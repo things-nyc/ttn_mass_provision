@@ -46,4 +46,9 @@ packages = ["ttn_mass_provision"]
 version = { attr = "ttn_mass_provision.__version__.__version__" }
 
 [tool.setuptools.package-data]
-ttn_mass_provision = ["*.json", "*.pub", "ssh_tunnel"]
+ttn_mass_provision = ["*.json", "*.pub", "*.yml", "ssh_tunnel"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

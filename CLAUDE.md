@@ -19,7 +19,7 @@ uv lock --upgrade                         # or: make lock
 uv build                                  # or: make build; output in dist/
 ```
 
-There are no tests and no linter configuration. A real run needs Conduits on the local network and an ssh agent that can log in to the jumphost and `sudo` there; `--help` and `--version` are the only checks possible without them.
+`uv run pytest` runs the tests in `tests/`, which cover the inventory edits in `orgrepo.py`. There is no linter configuration. A real run needs Conduits on the local network and an ssh agent that can log in to the jumphost and `sudo` there; `--help` and `--version` are the only checks possible without them.
 
 The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the local host, so a full run needs Linux or macOS. `-M` (`--manual`) skips that search.
 
@@ -32,7 +32,8 @@ The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the lo
 3. check ssh login to each Conduit (`-S` skips failures instead of stopping);
 4. read MAC, product ID (`mts-io-sysfs show product-id`), ssh host key, and LoRa EUI-64 from each Conduit;
 5. on the jumphost, create the org's gateway group and one user per Conduit, named `{org prefix}{mac}`, with the Conduit's host key in its `authorized_keys`;
-6. on each Conduit, install `ssh_tunnel` as `/etc/init.d/ssh_tunnel`, write `/etc/default/ssh_tunnel`, add `conduit_authorized_keys.pub` to root's keys under `/var/config/home/root/.ssh`, and start the tunnel.
+6. on each Conduit, install `ssh_tunnel` as `/etc/init.d/ssh_tunnel`, write `/etc/default/ssh_tunnel`, add `conduit_authorized_keys.pub` to root's keys under `/var/config/home/root/.ssh`, and start the tunnel;
+7. record the gateways in the org's inventory repository (`orgrepo.py`): clone `repo_url` into `--workdir` or a temporary directory, write `host_vars` from `hostvars_template.yml` and the `hosts` line, then commit, push a branch `mass-provision/<hash of the hostnames>` and open a merge request with `glab`. `--noop` commits in the clone but doesn't push.
 
 Port numbering: the gateway's jumphost UID is also its reverse-tunnel port. The autossh keepalive port is `(uid - 20000) * 2 + 40000` (`Constants.JUMPHOST_FIRST_UID`, `JUMPHOST_FIRST_KEEPALIVE`). `useradd` gets `UID_MIN=20000`, so the jumphost assigns the UID.
 
@@ -43,15 +44,16 @@ ssh layers:
 - `--noop` passes `dry=True` only to `sudo()`; read-only `do()` commands still run.
 
 Data files, loaded from the package with `importlib.resources` (so they must stay listed in `[tool.setuptools.package-data]` in `pyproject.toml`):
-- `settings.json` holds `product_id_map` (Conduit product ID to device class/type and cellular flag), `organizations` (hostname prefix, inventory directory, jumphost list), and `jumphosts`. A Conduit whose product ID is missing from `product_id_map` stops the run; adding a new model means adding an entry there.
+- `settings.json` holds `product_id_map` (Conduit product ID to device class/type and cellular flag), `organizations` (hostname prefix, inventory repository URL, default inventory groups for gateways with and without a modem, jumphost list), and `jumphosts`. A Conduit whose product ID is missing from `product_id_map` stops the run; adding a new model means adding an entry there.
 - `ssh_tunnel` is the init script copied to each Conduit.
 - `conduit_authorized_keys.pub` holds the admin keys installed for root on each Conduit.
+- `hostvars_template.yml` is the `host_vars` file for a new gateway, filled in with `str.format` (so Jinja braces are doubled).
 
 `App` keeps `settings.json` as a plain dict and builds the dataclasses in `settings.py` (`Organization`, `JumphostAttributes`, `ProductAttributes`) from it when needed, filling defaults first and then overlaying the JSON values.
 
-The org's inventory directory must exist at `../{org_dir}` relative to the current directory (`Constants.DEFAULT_INVENTORY_PATH`); `App._initialize()` exits otherwise. Exactly one jumphost per organization is allowed, although the loops are written for several.
+`orgrepo.py` edits `inventory/hosts` as text, not through a parser, so comments and layout survive; comment lines after a group's last host belong to the next group. Exactly one jumphost per organization is allowed, although the loops are written for several.
 
-Not yet implemented: the README's post conditions 3 to 5 (writing Ansible host_vars files and updating the inventory `hosts` file). `hostvars_template.yml` and `atomicfile.py` are for that work and nothing imports them yet.
+Not yet implemented: running Ansible on the new gateways. Nothing imports `atomicfile.py`.
 
 ## Conventions
 

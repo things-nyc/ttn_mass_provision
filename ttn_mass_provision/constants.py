@@ -25,7 +25,6 @@ class Constants:
         DEFAULT_IP_ADDRESS = "192.168.12.0/24"
         DEFAULT_ORG_NAME = "ttn-nyc"
 
-        DEFAULT_INVENTORY_PATH = Path("..")
         DEFAULT_MULTITECH_CM_PATH = Path("../ttn-multitech-cm")
 
         DEFAULT_GATEWAY_ROOT_PUBLIC_KEYS = [

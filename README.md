@@ -36,7 +36,7 @@
 
 Connecting a gateway to the jumphost in a consistend way is a complicated multi-step process. Although there is an effective procedure given in [`HOWTO-MASS-PROVISION.md`][3] in [`conduit-mfg`][2], the procedure is long, error prone, and not suitable for common use.
 
-This application is intended to implement that procedure, up to but not including invoking Ansible to do the mass provisioning for the set of gateways.
+This application implements that procedure, up to but not including invoking Ansible to do the mass provisioning for the set of gateways. It records each gateway in the organization's inventory repository with a merge request.
 
 ### Preconditions
 
@@ -45,7 +45,8 @@ This application is intended to implement that procedure, up to but not includin
 * Knowledge of the password used for `root` logins on the local Ethernet adapter.
 * An SSH public key to be used for connecting to the Conduits. This must match a private key loaded into your ssh agent.
 * Access to `jumphost.ttni.tech`, with `sudo` privileges.
-* A checked out copy of the gateway inventory for `ttn-multitech-cm`.
+* Permission to push branches to the organization's inventory repository on gitlab-x (`repo_url` in `settings.json`), with an ssh key in your agent.
+* [`glab`](https://gitlab.com/gitlab-org/cli), logged in to gitlab-x (`glab auth login --hostname gitlab-x.mcci.com`).
 
 ### Post conditions
 
@@ -55,11 +56,14 @@ If successful, this script establishes the following post conditions.
 
 2. Each Conduit is ready to do a `make ping` in `ttn-multitech-cm`.
 
-3. Yaml inventory files have been created for each conduit in the inventory directory.
+3. A merge request on the organization's inventory repository adds, for each gateway that needs it:
 
-4. The `hosts` file in the inventory has been updated with the gateway in the a suitable group of gateways.
+    - a `host_vars` file, with the tunnel ports from the jumphost UID and the description `<product id> <last three octets of the MAC> (inventory)`;
+    - a line in `inventory/hosts`, in the group named by `--group`, or by default the organization's `default_groups` entry in `settings.json` for a gateway with or without a modem.
 
-5. Instructions are printed on how to do a `make apply`.
+   A gateway in `[unprovisioned]` moves to that group. A gateway already in another group stays there, with a warning; existing `host_vars` are kept, but their `ssh_tunnel_remote_port` must match the jumphost UID. If every gateway is already recorded, no merge request is opened; if an earlier run's merge request for the same gateways is still open, the program reports it and opens no other.
+
+Running Ansible is not yet implemented.
 
 ## Logistics
 

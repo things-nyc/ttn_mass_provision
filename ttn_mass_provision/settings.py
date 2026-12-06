@@ -32,7 +32,8 @@ class Settings(jsons.JsonSerializable):
         prefix: str
         id: str
         gateway_group: str
-        org_dir: pathlib.Path
+        repo_url: str                   # the org's inventory repository
+        default_groups: dict[str, str]  # "cellular"/"ethernet" -> inventory group
         jumphosts: list[str]
 
     @dataclass
