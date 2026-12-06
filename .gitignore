@@ -5,3 +5,5 @@ dist
 .vscode
 .buildenv
 build
+__pycache__
+.pytest_cache
