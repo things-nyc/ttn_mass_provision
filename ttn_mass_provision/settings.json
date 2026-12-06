@@ -60,6 +60,24 @@
                     "device_class": "Conduit 2",
                     "device_type": "Conduit 246L",
                     "has_cellular": true
+                },
+            "MTCDT-LAT1-246L":
+                {
+                    "device_class": "Conduit 2",
+                    "device_type": "Conduit 246L",
+                    "has_cellular": true
+                },
+            "MTCAP-915-001L":
+                {
+                    "device_class": "Conduit AP",
+                    "device_type": "Conduit AP 001L",
+                    "has_cellular": false
+                },
+            "MTCAP-LNA3-915-041A":
+                {
+                    "device_class": "Conduit AP",
+                    "device_type": "Conduit AP 041A",
+                    "has_cellular": true
                 }
         },
     "organizations":
