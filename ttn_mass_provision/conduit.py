@@ -163,7 +163,10 @@ class Conduit():
     # Generate the "friendly" name (short description) for this Conduit #
     #####################################################################
     def generate_friendly_name(self, org: Settings.Organization) -> bool:
-        description: str = "Multitech {product_id} {mac}".format(product_id=self.product_id, mac=self.mac)
+        # as in the org repos: model, last three octets of the MAC, and
+        # "(inventory)" until the gateway is deployed.
+        description: str = "{product_id} {mac} (inventory)".format(
+            product_id=self.product_id.lower(), mac=self.mac[-8:])
         self.friendly_name = description
         self.logger.debug("%s: friendly_name set to %s", self.mac, self.friendly_name)
         return True
