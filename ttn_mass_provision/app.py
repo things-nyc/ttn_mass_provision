@@ -593,8 +593,12 @@ class App():
             return False
         if not options.apply:
             logger.info("--no-apply: not running the playbook")
-            return True
-        return cm.apply(hostnames)
+        elif not cm.apply(hostnames):
+            logger.error("the merge request stays open, since the apply failed")
+            return False
+        # the org repo is the record of the gateways; once they're set
+        # up, put them on master.
+        return self.org_repo.merge()
 
     #################################
     # Run the app and return status #

@@ -265,4 +265,29 @@ class OrgRepo():
         urls = re.findall(r"https://\S+/merge_requests/\d+", out)
         return urls[-1] if urls else out.strip()
 
+    def merge(self) -> bool:
+        """Merge the merge request for the clone's branch, if there is one.
+
+        glab sets auto-merge while the org repo's pipeline runs, so the
+        merge happens when the pipeline passes. --sha makes sure what
+        merges is what this run applied.
+        """
+        logger = self.logger
+        branch = self._run("git", "branch", "--show-current").strip()
+        if not branch.startswith(self.BRANCH_PREFIX):
+            logger.info("nothing to merge: the gateways were already on %s", branch)
+            return True
+        if self.options.noop:
+            logger.warning("--noop: not merging %s", branch)
+            return True
+        sha = self._run("git", "rev-parse", "HEAD").strip()
+        try:
+            out = self._run("glab", "mr", "merge", branch, "--yes", "--sha", sha,
+                            "--remove-source-branch")
+        except self.Error as e:
+            logger.error("couldn't merge the merge request for %s; it stays open: %s", branch, e)
+            return False
+        logger.info("%s", out.strip())
+        return True
+
 ### end of file ###
