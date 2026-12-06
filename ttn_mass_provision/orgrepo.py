@@ -136,7 +136,10 @@ class OrgRepo():
         if workdir is None:
             self._tempdir = tempfile.TemporaryDirectory(prefix="ttn_mass_provision-")
             workdir = pathlib.Path(self._tempdir.name)
-        self.dir = workdir / "org"
+        # name the clone after the repository: seed-gateway-state.sh
+        # records the org directory's name in each gateway's record.
+        name = re.sub(r"\.git$", "", repo_url.rstrip("/").split("/")[-1].split(":")[-1])
+        self.dir = workdir / name
 
     # run a command in the clone; raise on failure
     def _run(self, *args: str, cwd: pathlib.Path | None = None) -> str:
@@ -230,8 +233,8 @@ class OrgRepo():
         """Commit, push and open a merge request; return its URL.
 
         If the branch is already on the remote, an earlier run made the
-        same change and its merge request is still open: report it and
-        don't make another.
+        same change and its merge request is still open: report it,
+        don't make another, and check out that branch.
         """
         logger = self.logger
         branch = self.branch_name(hostnames)
@@ -239,6 +242,11 @@ class OrgRepo():
             listing = self._run("glab", "mr", "list", "--source-branch", branch).strip()
             logger.warning("branch %s is already on the remote; an earlier run opened its merge request:\n%s",
                            branch, listing)
+            # work from that branch, so the seed and the apply see the
+            # gateways; drop this run's copy of the same change.
+            self._run("git", "checkout", "-q", "--", ".")
+            self._run("git", "clean", "-q", "-f", "--", "inventory")
+            self._run("git", "checkout", "-q", "-b", branch, "origin/" + branch)
             return None
 
         title = ("Add " + hostnames[0]) if len(hostnames) == 1 \
@@ -259,5 +267,30 @@ class OrgRepo():
                         "--title", title, "--description", body)
         urls = re.findall(r"https://\S+/merge_requests/\d+", out)
         return urls[-1] if urls else out.strip()
+
+    def merge(self) -> bool:
+        """Merge the merge request for the clone's branch, if there is one.
+
+        glab sets auto-merge while the org repo's pipeline runs, so the
+        merge happens when the pipeline passes. --sha makes sure what
+        merges is what this run applied.
+        """
+        logger = self.logger
+        branch = self._run("git", "branch", "--show-current").strip()
+        if not branch.startswith(self.BRANCH_PREFIX):
+            logger.info("nothing to merge: the gateways were already on %s", branch)
+            return True
+        if self.options.noop:
+            logger.warning("--noop: not merging %s", branch)
+            return True
+        sha = self._run("git", "rev-parse", "HEAD").strip()
+        try:
+            out = self._run("glab", "mr", "merge", branch, "--yes", "--sha", sha,
+                            "--remove-source-branch")
+        except self.Error as e:
+            logger.error("couldn't merge the merge request for %s; it stays open: %s", branch, e)
+            return False
+        logger.info("%s", out.strip())
+        return True
 
 ### end of file ###

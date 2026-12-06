@@ -26,6 +26,7 @@ class Constants:
         DEFAULT_ORG_NAME = "ttn-nyc"
 
         DEFAULT_MULTITECH_CM_PATH = Path("../ttn-multitech-cm")
+        DEFAULT_JUMPHOST_TOOLS_PATH = Path("../jumphost-gateway-tools")
 
         DEFAULT_GATEWAY_ROOT_PUBLIC_KEYS = [
                 ""

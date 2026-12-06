@@ -154,3 +154,32 @@ def test_rendered_hostvars_have_no_tabs(repo: OrgRepo):
     # YAML doesn't allow a tab before a comment; yamllint in the org
     # repos' CI rejects one.
     assert "\t" not in repo.render_hostvars(gw("ttn-nyc-00-08-00-4a-f7-c9", 20254))
+
+def test_merge_skips_master(repo: OrgRepo, monkeypatch):
+    ran = []
+    def fake_run(*args, cwd=None):
+        ran.append(args)
+        return "master\n" if args[:2] == ("git", "branch") else ""
+    monkeypatch.setattr(repo, "_run", fake_run)
+    assert repo.merge()
+    assert ran == [("git", "branch", "--show-current")]
+
+def test_merge_uses_branch_and_sha(repo: OrgRepo, monkeypatch):
+    ran = []
+    def fake_run(*args, cwd=None):
+        ran.append(args)
+        if args[:2] == ("git", "branch"):
+            return "mass-provision/0123abcd\n"
+        if args[:2] == ("git", "rev-parse"):
+            return "f00d\n"
+        return "merged\n"
+    monkeypatch.setattr(repo, "_run", fake_run)
+    assert repo.merge()
+    assert ran[-1] == ("glab", "mr", "merge", "mass-provision/0123abcd", "--yes",
+                       "--sha", "f00d", "--remove-source-branch")
+
+def test_clone_dir_is_named_after_the_repo(tmp_path: pathlib.Path):
+    options = argparse.Namespace(debug=False, verbose=False, noop=False)
+    r = OrgRepo("git@gitlab-x.mcci.com:client/milkweed/mcgraw/org-ttnnyc-gateways.git",
+                TEMPLATE, options, tmp_path)
+    assert r.dir == tmp_path / "org-ttnnyc-gateways"

@@ -45,8 +45,9 @@ This application implements that procedure, up to but not including invoking Ans
 * Knowledge of the password used for `root` logins on the local Ethernet adapter.
 * An SSH public key to be used for connecting to the Conduits. This must match a private key loaded into your ssh agent.
 * Access to `jumphost.ttni.tech`, with `sudo` privileges.
-* Permission to push branches to the organization's inventory repository on gitlab-x (`repo_url` in `settings.json`), with an ssh key in your agent.
+* Permission to push branches to, and merge merge requests in, the organization's inventory repository on gitlab-x (`repo_url` in `settings.json`), with an ssh key in your agent.
 * [`glab`](https://gitlab.com/gitlab-org/cli), logged in to gitlab-x (`glab auth login --hostname gitlab-x.mcci.com`).
+* Checkouts of [ttn-multitech-cm](https://github.com/IthacaThings/ttn-multitech-cm) and [jumphost-gateway-tools](https://github.com/terrillmoore/jumphost-gateway-tools), by default beside the current directory (`--cm-dir`, `--tools-dir`), with what `bin/run` needs: Docker, and `ttn-lw-cli` logged in with rights to register gateways for the organization.
 
 ### Post conditions
 
@@ -63,7 +64,7 @@ If successful, this script establishes the following post conditions.
 
    A gateway in `[unprovisioned]` moves to that group. A gateway already in another group stays there, with a warning; existing `host_vars` are kept, but their `ssh_tunnel_remote_port` must match the jumphost UID. If every gateway is already recorded, no merge request is opened; if an earlier run's merge request for the same gateways is still open, the program reports it and opens no other.
 
-Running Ansible is not yet implemented.
+4. Each gateway has a record on the jumphost (`gateway_state.json`, written by `seed-gateway-state.sh` from jumphost-gateway-tools), and the playbook has been applied to it, which also registers it on The Things Network. Both run from the merge request's branch. When they succeed, the program merges the merge request (when the org repo's pipeline passes), so the repository's master branch records every gateway that has been set up. If the apply fails, the merge request stays open. `--no-apply` stops before the playbook and merges the record.
 
 ## Logistics
 
