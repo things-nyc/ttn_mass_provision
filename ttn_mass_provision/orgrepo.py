@@ -136,7 +136,10 @@ class OrgRepo():
         if workdir is None:
             self._tempdir = tempfile.TemporaryDirectory(prefix="ttn_mass_provision-")
             workdir = pathlib.Path(self._tempdir.name)
-        self.dir = workdir / "org"
+        # name the clone after the repository: seed-gateway-state.sh
+        # records the org directory's name in each gateway's record.
+        name = re.sub(r"\.git$", "", repo_url.rstrip("/").split("/")[-1].split(":")[-1])
+        self.dir = workdir / name
 
     # run a command in the clone; raise on failure
     def _run(self, *args: str, cwd: pathlib.Path | None = None) -> str:

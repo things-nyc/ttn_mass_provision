@@ -177,3 +177,9 @@ def test_merge_uses_branch_and_sha(repo: OrgRepo, monkeypatch):
     assert repo.merge()
     assert ran[-1] == ("glab", "mr", "merge", "mass-provision/0123abcd", "--yes",
                        "--sha", "f00d", "--remove-source-branch")
+
+def test_clone_dir_is_named_after_the_repo(tmp_path: pathlib.Path):
+    options = argparse.Namespace(debug=False, verbose=False, noop=False)
+    r = OrgRepo("git@gitlab-x.mcci.com:client/milkweed/mcgraw/org-ttnnyc-gateways.git",
+                TEMPLATE, options, tmp_path)
+    assert r.dir == tmp_path / "org-ttnnyc-gateways"
