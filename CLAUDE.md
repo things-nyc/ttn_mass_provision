@@ -19,7 +19,7 @@ uv lock --upgrade                         # or: make lock
 uv build                                  # or: make build; output in dist/
 ```
 
-`uv run pytest` runs the tests in `tests/`, which cover the inventory edits in `orgrepo.py`. There is no linter configuration. A real run needs Conduits on the local network and an ssh agent that can log in to the jumphost and `sudo` there; `--help` and `--version` are the only checks possible without them.
+`uv run pytest` runs the tests in `tests/`, which cover the inventory edits in `orgrepo.py` and, with stand-in scripts, the commands `cm.py` runs. There is no linter configuration. A real run needs Conduits on the local network and an ssh agent that can log in to the jumphost and `sudo` there; `--help` and `--version` are the only checks possible without them.
 
 The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the local host, so a full run needs Linux or macOS. `-M` (`--manual`) skips that search.
 
@@ -34,6 +34,7 @@ The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the lo
 5. on the jumphost, create the org's gateway group and one user per Conduit, named `{org prefix}{mac}`, with the Conduit's host key in its `authorized_keys`;
 6. on each Conduit, install `ssh_tunnel` as `/etc/init.d/ssh_tunnel`, write `/etc/default/ssh_tunnel`, add `conduit_authorized_keys.pub` to root's keys under `/var/config/home/root/.ssh`, and start the tunnel;
 7. record the gateways in the org's inventory repository (`orgrepo.py`): clone `repo_url` into `--workdir` or a temporary directory, write `host_vars` from `hostvars_template.yml` and the `hosts` line, then commit, push a branch `mass-provision/<hash of the hostnames>` and open a merge request with `glab`. `--noop` commits in the clone but doesn't push.
+8. seed each gateway's record on the jumphost (`seed-gateway-state.sh -f` from `--tools-dir`), then run `bin/run make TARGET=<gateways> apply` in `--cm-dir`, both with `TTN_ORG` set to the clone, so they see the merge request's branch before it merges (`cm.py`). `--no-apply` stops after the seed; `--noop` skips both. The two checkouts are checked before anything else runs.
 
 Port numbering: the gateway's jumphost UID is also its reverse-tunnel port. The autossh keepalive port is `(uid - 20000) * 2 + 40000` (`Constants.JUMPHOST_FIRST_UID`, `JUMPHOST_FIRST_KEEPALIVE`). `useradd` gets `UID_MIN=20000`, so the jumphost assigns the UID.
 
@@ -53,7 +54,7 @@ Data files, loaded from the package with `importlib.resources` (so they must sta
 
 `orgrepo.py` edits `inventory/hosts` as text, not through a parser, so comments and layout survive; comment lines after a group's last host belong to the next group. Exactly one jumphost per organization is allowed, although the loops are written for several.
 
-Not yet implemented: running Ansible on the new gateways. Nothing imports `atomicfile.py`.
+Nothing imports `atomicfile.py`.
 
 ## Conventions
 

@@ -230,8 +230,8 @@ class OrgRepo():
         """Commit, push and open a merge request; return its URL.
 
         If the branch is already on the remote, an earlier run made the
-        same change and its merge request is still open: report it and
-        don't make another.
+        same change and its merge request is still open: report it,
+        don't make another, and check out that branch.
         """
         logger = self.logger
         branch = self.branch_name(hostnames)
@@ -239,6 +239,11 @@ class OrgRepo():
             listing = self._run("glab", "mr", "list", "--source-branch", branch).strip()
             logger.warning("branch %s is already on the remote; an earlier run opened its merge request:\n%s",
                            branch, listing)
+            # work from that branch, so the seed and the apply see the
+            # gateways; drop this run's copy of the same change.
+            self._run("git", "checkout", "-q", "--", ".")
+            self._run("git", "clean", "-q", "-f", "--", "inventory")
+            self._run("git", "checkout", "-q", "-b", branch, "origin/" + branch)
             return None
 
         title = ("Add " + hostnames[0]) if len(hostnames) == 1 \

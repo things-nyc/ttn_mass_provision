@@ -34,6 +34,7 @@ List = typing.List
 
 from .constants import Constants
 from .__version__ import __version__
+from .cm import Cm
 from .conduit import Conduit
 from .jumphost import Jumphost
 from .orgrepo import GatewayRecord, OrgRepo
@@ -224,6 +225,18 @@ class App():
         group.add_argument("--workdir",
                         dest="workdir", type=pathlib.Path,
                         help="directory for the clone of the organization's inventory repository (default: a temporary directory, removed at exit).")
+        group.add_argument("--cm-dir",
+                        dest="cm_dir", type=pathlib.Path,
+                        default=Constants.DEFAULT_MULTITECH_CM_PATH,
+                        help="ttn-multitech-cm checkout to run bin/run from (default %(default)s).")
+        group.add_argument("--tools-dir",
+                        dest="tools_dir", type=pathlib.Path,
+                        default=Constants.DEFAULT_JUMPHOST_TOOLS_PATH,
+                        help="jumphost-gateway-tools checkout, for seed-gateway-state.sh (default %(default)s).")
+        group.add_argument("--no-apply",
+                        dest="apply", default=True,
+                        action='store_false',
+                        help="stop after seeding the jumphost records; don't run the playbook.")
 
 
         options = parser.parse_args()
@@ -527,9 +540,9 @@ class App():
 
         return result
 
-    #####################################################
-    # Record the gateways in the organization's repo    #
-    #####################################################
+    ##################################################
+    # Record the gateways in the organization's repo #
+    ##################################################
     def record_in_org_repo(self) -> bool:
         logger = self.logger
         options = self.args
@@ -550,6 +563,7 @@ class App():
                 ))
 
         repo = OrgRepo(self.organization.repo_url, self.hostvars_template, options, options.workdir)
+        self.org_repo = repo
         try:
             repo.clone()
             changed = repo.apply(records)
@@ -564,12 +578,37 @@ class App():
             print(f"merge request for {len(changed)} gateway(s): {url}")
         return True
 
+    ##################################################################
+    # Seed the jumphost records and run the playbook on the gateways #
+    ##################################################################
+    def seed_and_apply(self) -> bool:
+        logger = self.logger
+        options = self.args
+        hostnames = [conduit.hostname for conduit in self.conduits]
+        if options.noop:
+            logger.warning("--noop: not seeding or applying %s", ", ".join(hostnames))
+            return True
+        cm = Cm(options.cm_dir, options.tools_dir, self.org_repo.dir, options)
+        if not cm.seed(hostnames, self.jumphosts[0].hostname):
+            return False
+        if not options.apply:
+            logger.info("--no-apply: not running the playbook")
+            return True
+        return cm.apply(hostnames)
+
     #################################
     # Run the app and return status #
     #################################
     def run(self) -> int:
         options = self.args
         logger = self.logger
+
+        if not options.noop:
+            try:
+                Cm(options.cm_dir, options.tools_dir, pathlib.Path("."), options).check()
+            except Cm.Error as e:
+                logger.error("%s", e)
+                return 1
 
         if not self.check_jumphosts():
             logger.error("not all jumphosts available. Check that you have an ssh agent running, and that you cah ssh to the jumphost and sudo to become root.")
@@ -652,6 +691,11 @@ class App():
         # write host_vars and hosts in the org repo, and open an MR
         if not self.record_in_org_repo():
             logger.error("record_in_org_repo failed")
+            return 1
+
+        # seed the jumphost records and apply, from the clone
+        if not self.seed_and_apply():
+            logger.error("seed_and_apply failed")
             return 1
 
         logger.info("all done")
