@@ -106,10 +106,21 @@ uv tool install git+https://github.com/things-nyc/ttn_mass_provision
 In most cases, the following command will work:
 
 ```bash
-uv run ttn_mass_provision -P {password} -vvv
+uv run ttn_mass_provision -v
 ```
 
 Messages containing the string "ERROR:" indicate that something has gone wrong and that the program didn't work. If you can't figure out why you're getting an error, try adding the `--debug` option to the command line.
+
+The program asks for the mLinux password, without echoing it. To run without a prompt, put it in `~/.config/ttn_mass_provision/env` (under `$XDG_CONFIG_HOME` if that is set; another file with `--env-file`). The program refuses the file if group or others have any access to it. To create it (the `read` prompts for the password without echoing it):
+
+```bash
+mkdir -p ~/.config/ttn_mass_provision && \
+read -rsp 'mLinux password: ' P && echo && \
+( umask 077; printf "MLINUX_PASSWORD='%s'\n" "$P" \
+  > ~/.config/ttn_mass_provision/env ); unset P
+```
+
+The program takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the file, then the prompt. Avoid `--password`: shell history and `ps` show it.
 
 ## Important gotchas
 
