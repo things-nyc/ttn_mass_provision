@@ -27,11 +27,13 @@ class Cm():
         """ this is the Exception thrown by class Cm """
         pass
 
-    def __init__(self, cm_dir: pathlib.Path, tools_dir: pathlib.Path, org_dir: pathlib.Path, options):
+    def __init__(self, cm_dir: pathlib.Path, tools_dir: pathlib.Path, org_dir: pathlib.Path, options,
+                 env: dict[str, str] | None = None):
         self.cm_dir = cm_dir.resolve()
         self.tools_dir = tools_dir.resolve()
         self.org_dir = org_dir.resolve()
         self.options = options
+        self.env = env or {}            # added to the environment of every command
         self.logger = logging.getLogger(__name__)
         if options.debug:
             self.logger.setLevel('DEBUG')
@@ -52,7 +54,7 @@ class Cm():
     # is a pipe, and would wait on ours.
     def _run(self, args: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> int:
         self.logger.info("run (in %s): %s", cwd, " ".join(args))
-        full_env = os.environ | (env or {})
+        full_env = os.environ | self.env | (env or {})
         return subprocess.run(args, cwd=cwd, env=full_env, stdin=subprocess.DEVNULL).returncode
 
     def seed(self, hostnames: list[str], jumphost: str) -> bool:

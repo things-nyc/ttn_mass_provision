@@ -29,6 +29,7 @@ import json, os, sys
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({"argv": sys.argv, "cwd": os.getcwd(),
                         "ttn_org": os.environ.get("TTN_ORG"),
+                        "ttn_lw_config": os.environ.get("TTN_LW_CONFIG"),
                         "stdin": os.path.realpath("/proc/self/fd/0")}) + "\\n")
 sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 """
@@ -90,3 +91,10 @@ def test_stdin_is_devnull(cm: Cm):
             os.close(fd)
     (c,) = calls(cm)
     assert c["stdin"] == "/dev/null"
+
+def test_env(cm: Cm):
+    cm.env = {"TTN_LW_CONFIG": "/x/ttn-lw-cli.yml"}
+    assert cm.seed(["h1"], "jumphost.ttni.tech")
+    assert cm.apply(["h1"])
+    for c in calls(cm):
+        assert c["ttn_lw_config"] == "/x/ttn-lw-cli.yml"
