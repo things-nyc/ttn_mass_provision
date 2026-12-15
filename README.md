@@ -19,6 +19,8 @@
 - [Logistics](#logistics)
     - [Set up this script with uv](#set-up-this-script-with-uv)
 - [Running the program](#running-the-program)
+    - [Setup](#setup)
+    - [Provisioning](#provisioning)
 - [Important gotchas](#important-gotchas)
 - [Meta](#meta)
     - [Git repo (for code and issues)](#git-repo-for-code-and-issues)
@@ -42,12 +44,12 @@ This application implements that procedure, up to but not including invoking Ans
 
 * One or more MultiTech Conduits running TTN Ithaca mLinux connected to a local Ethernet network.  The network must have connectivity to the cloud.
 * A Unix system connected to the same local Ethernet network. The Unix system will be used to run this program.
-* Knowledge of the password used for `root` logins on the local Ethernet adapter.
-* An SSH public key to be used for connecting to the Conduits. This must match a private key loaded into your ssh agent.
+* Knowledge of the mLinux password for the Conduits (`--setup` saves it).
+* In your ssh agent, the private key for one of the public keys in `ttn_mass_provision/conduit_authorized_keys.pub`. The program installs those keys for `root` on each Conduit, and Ansible logs in with them.
 * Access to `jumphost.ttni.tech`, with `sudo` privileges.
 * Permission to push branches to, and merge merge requests in, the organization's inventory repository on gitlab-x (`repo_url` in `settings.json`), with an ssh key in your agent.
-* [`glab`](https://gitlab.com/gitlab-org/cli), logged in to gitlab-x (`glab auth login --hostname gitlab-x.mcci.com`).
-* Checkouts of [ttn-multitech-cm](https://github.com/IthacaThings/ttn-multitech-cm) and [jumphost-gateway-tools](https://github.com/terrillmoore/jumphost-gateway-tools), by default beside the current directory (`--cm-dir`, `--tools-dir`), with what `bin/run` needs: Docker, and `ttn-lw-cli` logged in with rights to register gateways for the organization.
+* [`glab`](https://gitlab.com/gitlab-org/cli) (`--setup` logs it in to gitlab-x).
+* Checkouts of [ttn-multitech-cm](https://github.com/IthacaThings/ttn-multitech-cm) and [jumphost-gateway-tools](https://github.com/terrillmoore/jumphost-gateway-tools), by default beside the current directory (`--cm-dir`, `--tools-dir`), with what `bin/run` needs: Docker, and [`ttn-lw-cli`](https://www.thethingsindustries.com/docs/getting-started/cli/installing-cli/) with rights to register gateways for the organization (`--setup` creates its config file and logs it in).
 
 ### Post conditions
 
@@ -103,24 +105,34 @@ uv tool install git+https://github.com/things-nyc/ttn_mass_provision
 
 ## Running the program
 
+### Setup
+
+Once on each machine, and again whenever a run says to:
+
+```bash
+uv run ttn_mass_provision --setup
+```
+
+Setup asks for what the env file, `~/.config/ttn_mass_provision/env` (under `$XDG_CONFIG_HOME` if that is set; another file with `--env-file`), lacks, and saves it there with mode 600:
+
+* `MLINUX_PASSWORD`, the mLinux password, typed twice without echo;
+* `TTN_LW_CONFIG`, the `ttn-lw-cli` config file (default `~/ttn-lw-cli/ttn-lw-cli.yml`). If the file doesn't exist, setup creates it for the cluster you name (default `nam1`). The snap `ttn-lw-cli` can't read a file under a directory whose name starts with a dot, so setup refuses such a path.
+
+It then logs `ttn-lw-cli` in (open the URL it prints, sign in, paste the code back) and `glab`, if they aren't, and makes the checks below. It can't load the provisioning key into the ssh agent; if the key is missing, it says so, and you load it with `ssh-add` and run setup again. Setup asks only about what is missing, so it is safe to run at any time.
+
+### Provisioning
+
 In most cases, the following command will work:
 
 ```bash
 uv run ttn_mass_provision -v
 ```
 
+Before it changes anything, the program checks that `TTN_LW_CONFIG` names a file and `ttn-lw-cli` is logged in with it, that Docker runs, that `glab` is logged in to the org repo's host, and (unless `--no-apply`) that the ssh agent holds the provisioning key. If any check fails, it lists what to do and stops. `--noop` skips the checks.
+
 Messages containing the string "ERROR:" indicate that something has gone wrong and that the program didn't work. If you can't figure out why you're getting an error, try adding the `--debug` option to the command line.
 
-The program asks for the mLinux password, without echoing it. To run without a prompt, put it in `~/.config/ttn_mass_provision/env` (under `$XDG_CONFIG_HOME` if that is set; another file with `--env-file`). The program refuses the file if group or others have any access to it. To create it (the `read` prompts for the password without echoing it):
-
-```bash
-mkdir -p ~/.config/ttn_mass_provision && \
-read -rsp 'mLinux password: ' P && echo && \
-( umask 077; printf "MLINUX_PASSWORD='%s'\n" "$P" \
-  > ~/.config/ttn_mass_provision/env ); unset P
-```
-
-The program takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the file, then the prompt. Avoid `--password`: shell history and `ps` show it, and the initial mLinux password is the same on every gateway.
+The program refuses the env file if group or others have any access to it. It takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the env file, then a prompt (without echo) when run from a terminal. `TTN_LW_CONFIG` in the environment overrides the env file's; the program passes it to `seed-gateway-state.sh` and `bin/run`. Avoid `--password`: shell history and `ps` show it, and the initial mLinux password is the same on every gateway.
 
 ## Important gotchas
 

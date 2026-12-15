@@ -13,13 +13,14 @@ The project uses uv; Python 3.11 or later.
 ```bash
 uv sync                                   # create .venv from uv.lock
 uv run ttn_mass_provision --help
+uv run ttn_mass_provision --setup                     # interview that fills in the env file
 uv run ttn_mass_provision -v                          # normal run; prompts for the password
 uv run ttn_mass_provision -M 192.168.12.5,192.168.12.6 -d
 uv lock --upgrade                         # or: make lock
 uv build                                  # or: make build; output in dist/
 ```
 
-`uv run pytest` runs the tests in `tests/`, which cover the inventory edits in `orgrepo.py` and, with stand-in scripts, the commands `cm.py` runs. There is no linter configuration. A real run needs Conduits on the local network and an ssh agent that can log in to the jumphost and `sudo` there; `--help` and `--version` are the only checks possible without them.
+`uv run pytest` runs the tests in `tests/`, which cover the inventory edits in `orgrepo.py`, the env file (`envfile.py`, `password.py`), and, with stand-ins for the commands and prompts, `cm.py`, `preflight.py` and the `--setup` interview. There is no linter configuration. A real run needs Conduits on the local network and an ssh agent that can log in to the jumphost and `sudo` there; `--help` and `--version` are the only checks possible without them.
 
 The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the local host, so a full run needs Linux or macOS. `-M` (`--manual`) skips that search.
 
@@ -35,14 +36,20 @@ The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the lo
 6. on each Conduit, install `ssh_tunnel` as `/etc/init.d/ssh_tunnel`, write `/etc/default/ssh_tunnel`, add `conduit_authorized_keys.pub` to root's keys under `/var/config/home/root/.ssh`, and start the tunnel;
 7. record the gateways in the org's inventory repository (`orgrepo.py`): clone `repo_url` into `--workdir` or a temporary directory, write `host_vars` from `hostvars_template.yml` and the `hosts` line, then commit, push a branch `mass-provision/<hash of the hostnames>` and open a merge request with `glab`. `--noop` commits in the clone but doesn't push.
 8. seed each gateway's record on the jumphost (`seed-gateway-state.sh -f` from `--tools-dir`), then run `bin/run make TARGET=<gateways> apply` in `--cm-dir`, both with `TTN_ORG` set to the clone, so they see the merge request's branch before it merges (`cm.py`). `--no-apply` stops after the seed; `--noop` skips both.
-9. merge the merge request (`OrgRepo.merge()`: `glab mr merge <branch> --sha <HEAD>`, which waits for the org repo's pipeline), unless the apply failed. The org repo's master is the record of provisioned gateways; there is no review step, since the person running the tool may be the only one awake. The two checkouts are checked before anything else runs.
+9. merge the merge request (`OrgRepo.merge()`: `glab mr merge <branch> --sha <HEAD>`, which waits for the org repo's pipeline), unless the apply failed. The org repo's master is the record of provisioned gateways; there is no review step, since the person running the tool may be the only one awake.
+
+Before step 1 (unless `--noop`), the run checks the two checkouts, then `preflight.run_checks()`: `TTN_LW_CONFIG` names a file and `ttn-lw-cli` is logged in with it, Docker runs, `glab` is logged in to the org repo's host, and, with apply, the ssh agent holds a key from `conduit_authorized_keys.pub`. Each failed check logs what to do; any failure ends the run before it changes anything.
+
+`--setup` (`interview.py`) runs instead of the steps: it asks for what the env file lacks (`MLINUX_PASSWORD`, `TTN_LW_CONFIG`; it creates the ttn-lw-cli config with `ttn-lw-cli use` if needed), writes it with `envfile.update_env_file()`, runs `ttn-lw-cli login --callback=false` and `glab auth login` if their checks fail, then runs the same checks. The goal is a run that needs nothing set in the shell.
 
 Port numbering: the gateway's jumphost UID is also its reverse-tunnel port. The autossh keepalive port is `(uid - 20000) * 2 + 40000` (`Constants.JUMPHOST_FIRST_UID`, `JUMPHOST_FIRST_KEEPALIVE`). `useradd` gets `UID_MIN=20000`, so the jumphost assigns the UID.
 
 ssh layers:
-- `ConduitSsh` (`conduit_ssh.py`) logs in with `--username` (default `mtadm`) and the password, with the ssh agent disabled. `password.py` finds the password: `--password`, `MLINUX_PASSWORD` in the environment, then in `~/.config/ttn_mass_provision/env` (`--env-file`; refused if group or others can access it), then a prompt.
+- `ConduitSsh` (`conduit_ssh.py`) logs in with `--username` (default `mtadm`) and the password, with the ssh agent disabled. `password.py` finds the password: `--password`, `MLINUX_PASSWORD` in the environment, then in `~/.config/ttn_mass_provision/env` (`--env-file`; refused if group or others can access it), then a prompt. `envfile.py` reads and writes that file, and finds `TTN_LW_CONFIG` (environment, then file), which `App.cm_env()` passes to everything `Cm` runs.
 - `JumphostSsh` (`jumphost_ssh.py`) logs in as the local user through the ssh agent and uses passwordless `sudo`.
-- Both wrap `fabric.Connection`. Their `do()` and `sudo()` return `None` on an exception and a `fabric.Result` (with `warn=True`) otherwise, so callers check `answer == None or not answer.ok`.
+- Both wrap `fabric.Connection`, with `run.in_stream` off: Fabric otherwise copies our stdin to the command and closes the command's stdin at our EOF, and `sudo` then exits before the password watcher can answer it.
+- Local commands (`cm.py`, `orgrepo.py`, `preflight.py`) get `/dev/null` as stdin: `ttn-lw-cli` reads stdin when it is a pipe, so `bin/run`'s login check would wait on ours.
+- The ssh wrappers' `do()` and `sudo()` return `None` on an exception and a `fabric.Result` (with `warn=True`) otherwise, so callers check `answer == None or not answer.ok`.
 - `--noop` passes `dry=True` only to `sudo()`; read-only `do()` commands still run.
 
 Data files, loaded from the package with `importlib.resources` (so they must stay listed in `[tool.setuptools.package-data]` in `pyproject.toml`):
