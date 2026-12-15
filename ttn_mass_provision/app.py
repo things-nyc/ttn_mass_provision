@@ -40,6 +40,7 @@ from .jumphost import Jumphost
 from .orgrepo import GatewayRecord, OrgRepo
 from .envfile import TTN_LW_CONFIG_VAR, Error as EnvFileError, default_env_file, find_ttn_lw_config
 from .password import ENV_VAR as PASSWORD_ENV_VAR, find_password
+from . import preflight
 from .settings import Settings
 
 
@@ -637,6 +638,14 @@ class App():
                 Cm(options.cm_dir, options.tools_dir, pathlib.Path("."), options).check()
             except Cm.Error as e:
                 logger.error("%s", e)
+                return 1
+
+            # check what the later steps need before changing anything
+            problems = preflight.run_checks(options.ttn_lw_config, self.organization.repo_url,
+                                            self.authorized_keys, apply=options.apply)
+            for problem in problems:
+                logger.error("%s", problem)
+            if problems:
                 return 1
 
         if not self.check_jumphosts():
