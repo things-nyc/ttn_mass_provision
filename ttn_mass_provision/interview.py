@@ -42,7 +42,8 @@ class Interview():
                  run: preflight.Runner = preflight.run_command,
                  interact: typing.Callable[[list[str], dict[str, str] | None, pathlib.Path | None], int] | None = None,
                  is_snap: bool | None = None,
-                 out: typing.Callable[[str], None] = print):
+                 out: typing.Callable[[str], None] = print,
+                 fetch_keys: typing.Callable[[str, preflight.Runner], list[str] | None] = preflight.fetch_org_root_keys):
         self.env_file = env_file
         self.repo_url = repo_url
         self.authorized_keys = authorized_keys
@@ -53,6 +54,7 @@ class Interview():
         self.interact = interact or self._interact
         self.is_snap = self._ttn_lw_cli_is_snap() if is_snap is None else is_snap
         self.out = out
+        self.fetch_keys = fetch_keys
 
     # run a command that talks to the user; return its exit status.
     @staticmethod
@@ -160,7 +162,7 @@ class Interview():
             self.interact(["glab", "auth", "login", "--hostname", host], None, None)
 
         problems = preflight.run_checks(config, self.repo_url, self.authorized_keys,
-                                        apply=True, run=self.run_check)
+                                        apply=True, run=self.run_check, fetch_keys=self.fetch_keys)
         if problems:
             self.out("Still to do; then run ttn_mass_provision --setup again:")
             for problem in problems:

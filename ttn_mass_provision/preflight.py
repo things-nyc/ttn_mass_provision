@@ -5,9 +5,11 @@
 # Function:
 #       Check, before a run changes anything on the jumphost or a gateway,
 #       that the later steps will find what they need: the ttn-lw-cli
-#       config and login, Docker, glab, and a key the gateways accept in
-#       the ssh agent. Each check returns None, or a message that says
-#       what to do.
+#       config and login, Docker, glab, and the keys the ssh agent must
+#       hold: the provisioning key, which logs in until the playbook
+#       replaces root's keys, and an operating key from the org repo's
+#       lists, which logs in after that. Each check returns None, or a
+#       message that says what to do.
 #
 # Copyright notice and license:
 #       See LICENSE.md
@@ -22,6 +24,7 @@ import os
 import pathlib
 import re
 import subprocess
+import tempfile
 import typing
 
 #### a check runs a command and gets its exit status and stdout ####
@@ -90,21 +93,62 @@ def _key_blob(line: str) -> str | None:
         return None
     return fields[1]
 
-def check_agent_key(authorized_keys: list[str], run: Runner = run_command) -> str | None:
-    """None if the ssh agent holds a key the gateways accept for root."""
-    wanted = {b: line.strip() for line in authorized_keys if (b := _key_blob(line))}
+def _key_names(keys: typing.Iterable[str]) -> str:
+    return "; ".join(" ".join(k.split()[2:]) or k.split()[0] for k in keys)
+
+def check_agent_keys(provisioning_keys: list[str], operating_keys: list[str],
+                     run: Runner = run_command) -> list[str]:
+    """Check that the ssh agent holds a provisioning key and an operating key.
+
+    The program installs the provisioning keys for root on each gateway,
+    and the playbook logs in with one of them until it replaces root's
+    keys with the org's list (operating_keys); it logs in with one of
+    those after that.
+    """
     status, out = run(["ssh-add", "-L"], None)
     if status == 2 or status == 127:
-        return "no ssh agent; start one and load the provisioning key with ssh-add"
+        return ["no ssh agent; start one, and load the provisioning key and an operating key with ssh-add"]
     held = {_key_blob(line) for line in out.splitlines()}
-    if held & wanted.keys():
-        return None
-    names = "; ".join(" ".join(k.split()[2:]) or k.split()[0] for k in wanted.values())
-    return ("the ssh agent doesn't hold a key the gateways accept for root "
-            f"({names}); load it with: ssh-add <its private key file>, then run again")
+    problems = []
+    for what, keys, when in (
+            ("provisioning", provisioning_keys, "until the playbook replaces root's keys"),
+            ("operating", operating_keys, "after the playbook replaces root's keys")):
+        wanted = {b: line.strip() for line in keys if (b := _key_blob(line))}
+        if not held & wanted.keys():
+            problems.append(f"the ssh agent holds no {what} key ({_key_names(wanted.values())}); "
+                            f"the playbook logs in with one {when}. Load one with: "
+                            "ssh-add <its private key file>, then run again")
+    return problems
+
+def org_root_keys(group_vars: pathlib.Path) -> list[str]:
+    """Return the keys in the authorized_keys* lists of the files in group_vars.
+
+    These are the keys the playbook installs for root. Each list is a
+    top-level key whose name starts with authorized_keys, followed by
+    items of the form - 'ssh-ed25519 AAAA... comment'.
+    """
+    keys: list[str] = []
+    for f in sorted(group_vars.glob("*.y*ml")):
+        in_list = False
+        for line in f.read_text().splitlines():
+            if m := re.match(r"^([A-Za-z_][\w-]*)\s*:", line):
+                in_list = m.group(1).startswith("authorized_keys")
+            elif in_list and (m := re.match(r"""^\s*-\s*(['"]?)(.*)\1\s*$""", line)):
+                if _key_blob(m.group(2)):
+                    keys.append(m.group(2).strip())
+    return keys
+
+def fetch_org_root_keys(repo_url: str, run: Runner = run_command) -> list[str] | None:
+    """Return org_root_keys() from a shallow clone of the org repo; None if the clone fails."""
+    with tempfile.TemporaryDirectory(prefix="ttn_mass_provision-keys-") as tmp:
+        status, _ = run(["git", "clone", "-q", "--depth", "1", repo_url, tmp], None)
+        if status != 0:
+            return None
+        return org_root_keys(pathlib.Path(tmp) / "inventory" / "group_vars")
 
 def run_checks(ttn_lw_config: str | None, repo_url: str, authorized_keys: list[str], /,
-               apply: bool, run: Runner = run_command) -> list[str]:
+               apply: bool, run: Runner = run_command,
+               fetch_keys: typing.Callable[[str, Runner], list[str] | None] = fetch_org_root_keys) -> list[str]:
     """Return the problems found; an empty list means go ahead."""
     problems: list[str | None] = []
     problems.append(check_ttn_lw_config(ttn_lw_config))
@@ -113,7 +157,13 @@ def run_checks(ttn_lw_config: str | None, repo_url: str, authorized_keys: list[s
     problems.append(check_docker(run))
     problems.append(check_glab(repo_host(repo_url), run))
     if apply:
-        problems.append(check_agent_key(authorized_keys, run))
+        operating_keys = fetch_keys(repo_url, run)
+        if operating_keys is None:
+            problems.append(f"can't clone {repo_url} to read the operating keys")
+        elif not operating_keys:
+            problems.append(f"no authorized_keys lists in {repo_url} inventory/group_vars")
+        else:
+            problems.extend(check_agent_keys(authorized_keys, operating_keys, run))
     return [p for p in problems if p is not None]
 
 ### end of file ###

@@ -22,12 +22,13 @@ from ttn_mass_provision.envfile import read_env_file
 from ttn_mass_provision.interview import Interview
 
 KEY = "ssh-ed25519 AAAAprovisioning Conduit provisioning key (remote access)"
+OPKEY = "ssh-rsa AAAAoperating ttni Conduit admin"
 REPO = "git@gitlab-x.mcci.com:client/x/org.git"
 
 class World:
     """Answers, commands and output for one interview."""
     def __init__(self, tmp_path: pathlib.Path, answers=(), secrets=(), logged_in=True,
-                 glab_ok=True, agent=KEY):
+                 glab_ok=True, agent=KEY + "\n" + OPKEY):
         self.tmp_path = tmp_path
         self.answers = list(answers)
         self.secrets = list(secrets)
@@ -65,7 +66,8 @@ class World:
     def interview(self, env_file: pathlib.Path, environ=None, is_snap=True) -> Interview:
         return Interview(env_file, REPO, [KEY], environ=environ or {}, ask=self.ask,
                          ask_secret=self.ask_secret, run=self.run, interact=self.interact,
-                         is_snap=is_snap, out=self.output.append)
+                         is_snap=is_snap, out=self.output.append,
+                         fetch_keys=lambda url, run: [OPKEY])
 
 def test_first_time(tmp_path: pathlib.Path):
     config = tmp_path / "ttn" / "ttn-lw-cli.yml"
