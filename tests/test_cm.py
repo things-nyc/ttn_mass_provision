@@ -16,6 +16,7 @@
 
 import argparse
 import json
+import os
 import pathlib
 
 import pytest
@@ -27,7 +28,8 @@ FAKE = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({"argv": sys.argv, "cwd": os.getcwd(),
-                        "ttn_org": os.environ.get("TTN_ORG")}) + "\\n")
+                        "ttn_org": os.environ.get("TTN_ORG"),
+                        "stdin": os.path.realpath("/proc/self/fd/0")}) + "\\n")
 sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 """
 
@@ -73,3 +75,18 @@ def test_apply(cm: Cm):
 def test_apply_failure(cm: Cm, monkeypatch):
     monkeypatch.setenv("FAKE_EXIT", "2")
     assert not cm.apply(["h1"])
+
+def test_stdin_is_devnull(cm: Cm):
+    # bin/run's ttn-lw-cli check would wait on a stdin pipe that stays
+    # open. pytest puts /dev/null on fd 0, so put a pipe there instead.
+    r, w = os.pipe()
+    saved = os.dup(0)
+    os.dup2(r, 0)
+    try:
+        assert cm.apply(["h1"])
+    finally:
+        os.dup2(saved, 0)
+        for fd in (r, w, saved):
+            os.close(fd)
+    (c,) = calls(cm)
+    assert c["stdin"] == "/dev/null"
