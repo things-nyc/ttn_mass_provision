@@ -41,6 +41,7 @@ from .orgrepo import GatewayRecord, OrgRepo
 from .envfile import TTN_LW_CONFIG_VAR, Error as EnvFileError, default_env_file, find_ttn_lw_config
 from .password import ENV_VAR as PASSWORD_ENV_VAR, find_password
 from . import preflight
+from .interview import run_setup
 from .settings import Settings
 
 
@@ -199,6 +200,14 @@ class App():
 
         #	Options
         group = parser.add_argument_group("Configuration options")
+        group.add_argument("--setup",
+                        dest="setup", default=False,
+                        action='store_true',
+                        help="""
+                        Ask for the settings the env file lacks (the mLinux password,
+                        the ttn-lw-cli config file), save them there, log ttn-lw-cli and
+                        glab in if needed, and check everything a run needs; then exit.
+                        """)
         group.add_argument("--username", "--user", "-U",
                         dest="username", default=Constants.DEFAULT_MLINUX_USERNAME,
                         help="Username to use to connect (default %(default)s).")
@@ -252,6 +261,11 @@ class App():
         options = parser.parse_args()
         if options.debug:
             options.verbose = options.debug
+
+        if options.setup:
+            # the interview reads and writes the env file itself
+            options.ttn_lw_config = None
+            return options
 
         try:
             options.password = find_password(options.password, options.env_file)
@@ -632,6 +646,9 @@ class App():
     def run(self) -> int:
         options = self.args
         logger = self.logger
+
+        if options.setup:
+            return run_setup(options.env_file, self.organization.repo_url, self.authorized_keys)
 
         if not options.noop:
             try:
