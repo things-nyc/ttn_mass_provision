@@ -145,7 +145,7 @@ class OrgRepo():
     def _run(self, *args: str, cwd: pathlib.Path | None = None) -> str:
         cwd = self.dir if cwd is None else cwd
         self.logger.debug("run: %s", " ".join(args))
-        result = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+        result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         if result.returncode != 0:
             raise self.Error(f"{' '.join(args)}: exit {result.returncode}: {result.stderr.strip()}")
         return result.stdout
