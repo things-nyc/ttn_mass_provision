@@ -17,7 +17,7 @@ import pathlib
 
 import pytest
 
-from ttn_mass_provision.envfile import (Error, default_env_file, find_ttn_lw_config,
+from ttn_mass_provision.envfile import (Error, default_env_file, 
                                         read_env_file, update_env_file)
 
 def env_file(tmp_path: pathlib.Path, text: str, mode: int = 0o600) -> pathlib.Path:
@@ -63,9 +63,3 @@ def test_update_refuses_unquotable(tmp_path: pathlib.Path):
         update_env_file(tmp_path / "env", {"A": "'\""})
     with pytest.raises(Error):
         update_env_file(tmp_path / "env", {"A": "a\nb"})
-
-def test_find_ttn_lw_config(tmp_path: pathlib.Path):
-    f = env_file(tmp_path, "TTN_LW_CONFIG=/from/file.yml\n")
-    assert find_ttn_lw_config(f, {"TTN_LW_CONFIG": "/from/env.yml"}) == "/from/env.yml"
-    assert find_ttn_lw_config(f, {}) == "/from/file.yml"
-    assert find_ttn_lw_config(tmp_path / "none", {}) is None

@@ -3,11 +3,12 @@
 # Name: interview.py
 #
 # Function:
-#       The --setup interview: ask for what the env file lacks (the
-#       mLinux password, the ttn-lw-cli config file), write it there,
-#       log ttn-lw-cli and glab in if needed, and then run the same
-#       checks a provisioning run makes. Run it again at any time; it
-#       asks only about what is missing.
+#       The --setup interview: ask for the mLinux password if the env
+#       file lacks it, and write it there; save TTN_LW_CONFIG from the
+#       environment there too; create the ttn-lw-cli config if it is
+#       missing; log ttn-lw-cli and glab in if needed; then run the same checks a provisioning
+#       run makes. Run it again at any time; it asks only about what is
+#       missing.
 #
 # Copyright notice and license:
 #       See LICENSE.md
@@ -21,22 +22,22 @@
 import getpass
 import os
 import pathlib
-import shutil
+import tempfile
 import subprocess
 import sys
 import typing
 
 from . import preflight
-from .envfile import TTN_LW_CONFIG_VAR, Error as EnvFileError, read_env_file, update_env_file
+from .envfile import Error as EnvFileError, read_env_file, update_env_file
 from .password import ENV_VAR as PASSWORD_ENV_VAR
 
-#### defaults offered at the prompts ####
-DEFAULT_TTN_LW_CONFIG = pathlib.Path.home() / "ttn-lw-cli" / "ttn-lw-cli.yml"
+#### default offered at the prompt ####
 DEFAULT_CLUSTER = "nam1"
 
 class Interview():
-    def __init__(self, env_file: pathlib.Path, repo_url: str, authorized_keys: list[str], /,
-                 environ: typing.Mapping[str, str] = os.environ,
+    def __init__(self, env_file: pathlib.Path, ttn_lw_config: pathlib.Path,
+                 environ_ttn_lw_config: str | None, repo_url: str,
+                 authorized_keys: list[str], /,
                  ask: typing.Callable[[str], str] = input,
                  ask_secret: typing.Callable[[str], str] = getpass.getpass,
                  run: preflight.Runner = preflight.run_command,
@@ -45,14 +46,18 @@ class Interview():
                  out: typing.Callable[[str], None] = print,
                  fetch_keys: typing.Callable[[str, preflight.Runner], list[str] | None] = preflight.fetch_org_root_keys):
         self.env_file = env_file
+        # the config this run uses (environment, env file, or the default
+        # in the ttn-multitech-cm tree), and TTN_LW_CONFIG from the
+        # environment, if set, which setup saves in the env file.
+        self.ttn_lw_config = ttn_lw_config
+        self.environ_ttn_lw_config = environ_ttn_lw_config
         self.repo_url = repo_url
         self.authorized_keys = authorized_keys
-        self.environ = environ
         self.ask = ask
         self.ask_secret = ask_secret
         self.run_check = run
         self.interact = interact or self._interact
-        self.is_snap = self._ttn_lw_cli_is_snap() if is_snap is None else is_snap
+        self.is_snap = preflight.ttn_lw_cli_is_snap() if is_snap is None else is_snap
         self.out = out
         self.fetch_keys = fetch_keys
 
@@ -63,11 +68,6 @@ class Interview():
             return subprocess.call(args, env=os.environ | (env or {}), cwd=cwd)
         except FileNotFoundError:
             return 127
-
-    @staticmethod
-    def _ttn_lw_cli_is_snap() -> bool:
-        where = shutil.which("ttn-lw-cli")
-        return where is not None and where.startswith("/snap/")
 
     def _yes(self, question: str, default: bool = True) -> bool:
         answer = self.ask(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
@@ -92,38 +92,28 @@ class Interview():
     ##########################################################################
     # The ttn-lw-cli config file
     ##########################################################################
-    def _snap_can_read(self, path: pathlib.Path) -> bool:
-        # the snap can't read a file under a directory whose name starts
-        # with a dot, nor one directly named like ~/.ttn-lw-cli.yml
-        return not any(part.startswith(".") for part in path.parts)
-
-    def _ttn_lw_config(self, saved: dict[str, str]) -> str | None:
-        """Return a config path to save, or None to keep the saved one."""
-        current = self.environ.get(TTN_LW_CONFIG_VAR) or saved.get(TTN_LW_CONFIG_VAR)
-        if current and pathlib.Path(current).is_file():
-            self.out(f"ttn-lw-cli config: {current}")
-            return None if saved.get(TTN_LW_CONFIG_VAR) == current else current
-
-        while True:
-            answer = self.ask(f"ttn-lw-cli config file [{DEFAULT_TTN_LW_CONFIG}]: ").strip()
-            path = pathlib.Path(answer or DEFAULT_TTN_LW_CONFIG).expanduser().absolute()
-            if self.is_snap and not self._snap_can_read(path):
-                self.out(f"The ttn-lw-cli snap can't read {path}: no directory or file "
-                         "name in the path may start with a dot.")
-                continue
-            break
-
-        if not path.is_file():
-            cluster = self.ask(f"The Things Network cluster [{DEFAULT_CLUSTER}]: ").strip() or DEFAULT_CLUSTER
-            path.parent.mkdir(parents=True, exist_ok=True)
-            # --fetch-ca writes the CA file in the current directory
-            status = self.interact(["ttn-lw-cli", "use", f"{cluster}.cloud.thethings.network",
-                                    "--fetch-ca", "--config", str(path), "--overwrite"],
-                                   None, path.parent)
-            if status != 0 or not path.is_file():
-                self.out(f"ttn-lw-cli couldn't create {path} (exit {status}).")
-                return str(path) if path.is_file() else None
-        return str(path)
+    def _create_ttn_lw_config(self) -> bool:
+        """Create self.ttn_lw_config if missing; return False on failure."""
+        path = self.ttn_lw_config
+        if path.is_file():
+            self.out(f"ttn-lw-cli config: {path}")
+            return True
+        if self.is_snap and not preflight.snap_can_read(path):
+            return False    # the checks at the end say why
+        cluster = self.ask(f"The Things Network cluster [{DEFAULT_CLUSTER}]: ").strip() or DEFAULT_CLUSTER
+        # ttn-lw-cli use writes .ttn-lw-cli.yml in the current directory,
+        # which the snap can't read; write it in a new directory beside
+        # the config and move it into place.
+        with tempfile.TemporaryDirectory(prefix="ttn-lw-cli-use-", dir=path.parent) as tmp:
+            status = self.interact(["ttn-lw-cli", "use", f"{cluster}.cloud.thethings.network"],
+                                   None, pathlib.Path(tmp))
+            written = pathlib.Path(tmp) / ".ttn-lw-cli.yml"
+            if status != 0 or not written.is_file():
+                self.out(f"ttn-lw-cli use couldn't create the config (exit {status}).")
+                return False
+            written.replace(path)
+        self.out(f"Created {path}.")
+        return True
 
     ##########################################################################
     # The interview
@@ -140,9 +130,8 @@ class Interview():
         password = self._password(saved)
         if password is not None:
             updates[PASSWORD_ENV_VAR] = password
-        config = self._ttn_lw_config(saved)
-        if config is not None:
-            updates[TTN_LW_CONFIG_VAR] = config
+        if self.environ_ttn_lw_config and saved.get(preflight.TTN_LW_CONFIG_VAR) != str(self.ttn_lw_config):
+            updates[preflight.TTN_LW_CONFIG_VAR] = str(self.ttn_lw_config)
         if updates:
             try:
                 update_env_file(self.env_file, updates)
@@ -150,11 +139,14 @@ class Interview():
                 self.out(str(e))
                 return 1
             self.out(f"Saved {', '.join(updates)} in {self.env_file}.")
+            if preflight.TTN_LW_CONFIG_VAR in updates:
+                self.out(f"{preflight.TTN_LW_CONFIG_VAR} is {updates[preflight.TTN_LW_CONFIG_VAR]}.")
 
-        config = config or self.environ.get(TTN_LW_CONFIG_VAR) or saved.get(TTN_LW_CONFIG_VAR)
-        if config and pathlib.Path(config).is_file() and preflight.check_ttn_lw_cli(config, self.run_check):
+        config = self.ttn_lw_config
+        if self._create_ttn_lw_config() and preflight.check_ttn_lw_cli(config, self.run_check):
             self.out("Log ttn-lw-cli in: open the URL it prints, sign in, and paste the code back.")
-            self.interact(["ttn-lw-cli", "login", "--callback=false"], {TTN_LW_CONFIG_VAR: config}, None)
+            self.interact(["ttn-lw-cli", "login", "--callback=false"],
+                          {preflight.TTN_LW_CONFIG_VAR: str(config)}, None)
 
         host = preflight.repo_host(self.repo_url)
         if preflight.check_glab(host, self.run_check):
@@ -162,7 +154,8 @@ class Interview():
             self.interact(["glab", "auth", "login", "--hostname", host], None, None)
 
         problems = preflight.run_checks(config, self.repo_url, self.authorized_keys,
-                                        apply=True, run=self.run_check, fetch_keys=self.fetch_keys)
+                                        apply=True, run=self.run_check, fetch_keys=self.fetch_keys,
+                                        is_snap=self.is_snap)
         if problems:
             self.out("Still to do; then run ttn_mass_provision --setup again:")
             for problem in problems:
@@ -171,10 +164,12 @@ class Interview():
         self.out("Setup is complete; every check passed.")
         return 0
 
-def run_setup(env_file: pathlib.Path, repo_url: str, authorized_keys: list[str]) -> int:
+def run_setup(env_file: pathlib.Path, ttn_lw_config: pathlib.Path,
+              environ_ttn_lw_config: str | None, repo_url: str,
+              authorized_keys: list[str]) -> int:
     if not sys.stdin.isatty():
         print("--setup asks questions; run it from a terminal.")
         return 1
-    return Interview(env_file, repo_url, authorized_keys).run()
+    return Interview(env_file, ttn_lw_config, environ_ttn_lw_config, repo_url, authorized_keys).run()
 
 ### end of file ###

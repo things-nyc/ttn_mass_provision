@@ -40,25 +40,51 @@ class Fake:
         return self.answers.get(args[0].replace("-", "_"), (0, ""))
 
 @pytest.fixture
-def config(tmp_path: pathlib.Path) -> str:
+def config(tmp_path: pathlib.Path) -> pathlib.Path:
     f = tmp_path / "ttn-lw-cli.yml"
     f.write_text("")
-    return str(f)
+    return f
 
 def test_all_good(config):
     run = Fake(ssh_add=(0, OTHER + "\n" + BOTH))
-    assert preflight.run_checks(config, REPO, ["", KEY], apply=True, run=run, fetch_keys=op_keys) == []
+    assert preflight.run_checks(config, REPO, ["", KEY], apply=True, run=run, fetch_keys=op_keys, is_snap=False) == []
     (args, env), = [c for c in run.calls if c[0][0] == "ttn-lw-cli"]
-    assert env == {"TTN_LW_CONFIG": config}
+    assert env == {"TTN_LW_CONFIG": str(config)}
     assert ["glab", "auth", "status", "--hostname", "gitlab-x.mcci.com"] in [c[0] for c in run.calls]
 
 def test_ttn_lw_config(tmp_path):
     run = Fake(ssh_add=(0, BOTH))
-    (p,) = preflight.run_checks(None, REPO, [KEY], apply=True, run=run, fetch_keys=op_keys)
-    assert "--setup" in p
-    (p,) = preflight.run_checks(str(tmp_path / "none.yml"), REPO, [KEY], apply=True, run=run, fetch_keys=op_keys)
-    assert "doesn't exist" in p
+    (p,) = preflight.run_checks(tmp_path / "none.yml", REPO, [KEY], apply=True, run=run,
+                                fetch_keys=op_keys, is_snap=False)
+    assert "no ttn-lw-cli config" in p and "--setup" in p
     assert not any(c[0][0] == "ttn-lw-cli" for c in run.calls)
+
+def test_snap_refuses_dot_directory(tmp_path):
+    hidden = tmp_path / ".cm" / "ttn-lw-cli.yml"
+    hidden.parent.mkdir()
+    hidden.write_text("")
+    run = Fake(ssh_add=(0, BOTH))
+    (p,) = preflight.run_checks(hidden, REPO, [KEY], apply=True, run=run, fetch_keys=op_keys, is_snap=True)
+    assert "snap can't read" in p
+    assert preflight.run_checks(hidden, REPO, [KEY], apply=True, run=run, fetch_keys=op_keys,
+                                is_snap=False) == []
+
+def test_ttn_lw_config_path(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    assert preflight.ttn_lw_config_path(tmp_path / "link") == tmp_path / "real" / "ttn-lw-cli.yml"
+
+def test_choose_ttn_lw_config(tmp_path):
+    cm = tmp_path / "cm"
+    cm.mkdir()
+    env = {"TTN_LW_CONFIG": "/from/env.yml"}
+    saved = {"TTN_LW_CONFIG": "/from/file.yml"}
+    assert preflight.choose_ttn_lw_config(cm, env, saved) == pathlib.Path("/from/env.yml")
+    assert preflight.choose_ttn_lw_config(cm, {}, saved) == pathlib.Path("/from/file.yml")
+    assert preflight.choose_ttn_lw_config(cm, {"TTN_LW_CONFIG": ""}, {}) == cm / "ttn-lw-cli.yml"
+    # a relative value becomes absolute
+    rel = preflight.choose_ttn_lw_config(cm, {"TTN_LW_CONFIG": "x.yml"}, {})
+    assert rel.is_absolute() and rel.name == "x.yml"
 
 def test_not_logged_in(config):
     (p,) = preflight.run_checks(config, REPO, [KEY], apply=True,
@@ -80,7 +106,7 @@ def test_docker_and_glab(config):
 
 def test_agent_keys(config):
     run = Fake(ssh_add=(0, OTHER + "\n" + OPKEY))
-    (p,) = preflight.run_checks(config, REPO, [KEY], apply=True, run=run, fetch_keys=op_keys)
+    (p,) = preflight.run_checks(config, REPO, [KEY], apply=True, run=run, fetch_keys=op_keys, is_snap=False)
     assert "no provisioning key" in p and "Conduit provisioning key (remote access)" in p
     (p,) = preflight.run_checks(config, REPO, [KEY], apply=True,
                                 run=Fake(ssh_add=(0, KEY)), fetch_keys=op_keys)

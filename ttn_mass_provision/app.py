@@ -22,6 +22,7 @@ import io
 import ipaddress
 import jsons
 import logging
+import os
 import pathlib
 import re
 import sys
@@ -38,7 +39,7 @@ from .cm import Cm
 from .conduit import Conduit
 from .jumphost import Jumphost
 from .orgrepo import GatewayRecord, OrgRepo
-from .envfile import TTN_LW_CONFIG_VAR, Error as EnvFileError, default_env_file, find_ttn_lw_config
+from .envfile import Error as EnvFileError, default_env_file, read_env_file
 from .password import ENV_VAR as PASSWORD_ENV_VAR, find_password
 from . import preflight
 from .interview import run_setup
@@ -220,7 +221,7 @@ class App():
                         """)
         group.add_argument("--env-file",
                         dest="env_file", default=default_env_file(), type=pathlib.Path,
-                        help=f"File of KEY=VALUE lines to read {PASSWORD_ENV_VAR} and {TTN_LW_CONFIG_VAR} from; group and others must have no access to it (default %(default)s).")
+                        help=f"File of KEY=VALUE lines to read {PASSWORD_ENV_VAR} and {preflight.TTN_LW_CONFIG_VAR} from; group and others must have no access to it (default %(default)s).")
         group.add_argument("--address", "-A",
                         dest="address", default=Constants.DEFAULT_IP_ADDRESS,
                         help="IP address of the network holding the Conduits, as IpV4 addr/bits (default %(default)s).")
@@ -262,14 +263,20 @@ class App():
         if options.debug:
             options.verbose = options.debug
 
+        # the ttn-lw-cli config: TTN_LW_CONFIG from the environment, else
+        # from the env file, else ttn-lw-cli.yml in the ttn-multitech-cm tree.
+        try:
+            saved = read_env_file(options.env_file)
+        except EnvFileError as e:
+            parser.error(str(e))
+        options.ttn_lw_config = preflight.choose_ttn_lw_config(options.cm_dir, os.environ, saved)
+
         if options.setup:
             # the interview reads and writes the env file itself
-            options.ttn_lw_config = None
             return options
 
         try:
             options.password = find_password(options.password, options.env_file)
-            options.ttn_lw_config = find_ttn_lw_config(options.env_file)
         except EnvFileError as e:
             parser.error(str(e))
         if options.password is None:
@@ -612,11 +619,10 @@ class App():
         return True
 
     # the environment Cm adds for bin/run and seed-gateway-state.sh:
-    # TTN_LW_CONFIG from the env file, so it needn't be set in the shell.
+    # TTN_LW_CONFIG naming the config this run uses, so it needn't be
+    # set in the shell.
     def cm_env(self) -> dict[str, str]:
-        if self.args.ttn_lw_config:
-            return {TTN_LW_CONFIG_VAR: self.args.ttn_lw_config}
-        return {}
+        return {preflight.TTN_LW_CONFIG_VAR: str(self.args.ttn_lw_config)}
 
     ##################################################################
     # Seed the jumphost records and run the playbook on the gateways #
@@ -647,15 +653,19 @@ class App():
         options = self.args
         logger = self.logger
 
-        if options.setup:
-            return run_setup(options.env_file, self.organization.repo_url, self.authorized_keys)
-
-        if not options.noop:
+        if options.setup or not options.noop:
             try:
                 Cm(options.cm_dir, options.tools_dir, pathlib.Path("."), options).check()
             except Cm.Error as e:
                 logger.error("%s", e)
                 return 1
+
+        if options.setup:
+            return run_setup(options.env_file, options.ttn_lw_config,
+                             os.environ.get(preflight.TTN_LW_CONFIG_VAR),
+                             self.organization.repo_url, self.authorized_keys)
+
+        if not options.noop:
 
             # check what the later steps need before changing anything
             problems = preflight.run_checks(options.ttn_lw_config, self.organization.repo_url,
