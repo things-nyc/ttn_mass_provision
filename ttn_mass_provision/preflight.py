@@ -5,7 +5,8 @@
 # Function:
 #       Check, before a run changes anything on the jumphost or a gateway,
 #       that the later steps will find what they need: the ttn-lw-cli
-#       config and login, Docker, glab, and the keys the ssh agent must
+#       config in the ttn-multitech-cm tree and its login, Docker, glab,
+#       and the keys the ssh agent must
 #       hold: the provisioning key, which logs in until the playbook
 #       replaces root's keys, and an operating key from the org repo's
 #       lists, which logs in after that. Each check returns None, or a
@@ -23,6 +24,7 @@
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import typing
@@ -31,6 +33,37 @@ import typing
 Runner = typing.Callable[[list[str], dict[str, str] | None], tuple[int, str]]
 
 SETUP_HINT = "run: ttn_mass_provision --setup"
+
+#### the ttn-lw-cli config file, in the ttn-multitech-cm tree ####
+TTN_LW_CONFIG_VAR = "TTN_LW_CONFIG"
+TTN_LW_CONFIG_NAME = "ttn-lw-cli.yml"
+
+def ttn_lw_config_path(cm_dir: pathlib.Path) -> pathlib.Path:
+    """Return the absolute path of the ttn-lw-cli config in cm_dir."""
+    return pathlib.Path(os.path.realpath(cm_dir)) / TTN_LW_CONFIG_NAME
+
+def conflicting_ttn_lw_config(expected: pathlib.Path, sources: dict[str, str | None]) -> str | None:
+    """Return a message if any source names a config other than expected.
+
+    sources maps a description ("the environment") to the TTN_LW_CONFIG
+    value found there, or None. bin/run and ttn-lw-cli would use a
+    TTN_LW_CONFIG from the environment, so a different file there means
+    the run would log in one way and register gateways another.
+    """
+    for where, value in sources.items():
+        if value and os.path.realpath(value) != os.path.realpath(expected):
+            return (f"{TTN_LW_CONFIG_VAR} in {where} names {value}, but ttn_mass_provision "
+                    f"uses {expected}, the file in the ttn-multitech-cm tree (--cm-dir); "
+                    f"unset {TTN_LW_CONFIG_VAR} or set it to {expected}")
+    return None
+
+def ttn_lw_cli_is_snap() -> bool:
+    where = shutil.which("ttn-lw-cli")
+    return where is not None and where.startswith("/snap/")
+
+def snap_can_read(path: pathlib.Path) -> bool:
+    """The ttn-lw-cli snap can't read a file whose path has a name starting with a dot."""
+    return not any(part.startswith(".") for part in path.parts)
 
 def run_command(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
     """Run args with stdin from /dev/null; return (exit status, stdout).
@@ -47,16 +80,17 @@ def run_command(args: list[str], env: dict[str, str] | None = None) -> tuple[int
         return 124, ""
     return result.returncode, result.stdout
 
-def check_ttn_lw_config(path: str | None) -> str | None:
-    if not path:
-        return f"TTN_LW_CONFIG is not set in the environment or the env file; {SETUP_HINT}"
-    if not pathlib.Path(path).is_file():
-        return f"TTN_LW_CONFIG names {path}, which doesn't exist; {SETUP_HINT}"
+def check_ttn_lw_config(path: pathlib.Path, is_snap: bool) -> str | None:
+    if is_snap and not snap_can_read(path):
+        return (f"the ttn-lw-cli snap can't read {path}: no name in the path may start "
+                "with a dot; use a ttn-multitech-cm checkout elsewhere (--cm-dir)")
+    if not path.is_file():
+        return f"there is no ttn-lw-cli config {path}; {SETUP_HINT}"
     return None
 
-def check_ttn_lw_cli(path: str, run: Runner = run_command) -> str | None:
+def check_ttn_lw_cli(path: pathlib.Path, run: Runner = run_command) -> str | None:
     status, _ = run(["ttn-lw-cli", "--log.level", "error", "gateway", "list", "--limit", "1"],
-                    {"TTN_LW_CONFIG": path})
+                    {TTN_LW_CONFIG_VAR: str(path)})
     if status == 127:
         return "ttn-lw-cli is not installed; bin/run needs it"
     if status != 0:
@@ -146,14 +180,17 @@ def fetch_org_root_keys(repo_url: str, run: Runner = run_command) -> list[str] |
             return None
         return org_root_keys(pathlib.Path(tmp) / "inventory" / "group_vars")
 
-def run_checks(ttn_lw_config: str | None, repo_url: str, authorized_keys: list[str], /,
+def run_checks(ttn_lw_config: pathlib.Path, repo_url: str, authorized_keys: list[str], /,
                apply: bool, run: Runner = run_command,
-               fetch_keys: typing.Callable[[str, Runner], list[str] | None] = fetch_org_root_keys) -> list[str]:
+               fetch_keys: typing.Callable[[str, Runner], list[str] | None] = fetch_org_root_keys,
+               is_snap: bool | None = None) -> list[str]:
     """Return the problems found; an empty list means go ahead."""
+    if is_snap is None:
+        is_snap = ttn_lw_cli_is_snap()
     problems: list[str | None] = []
-    problems.append(check_ttn_lw_config(ttn_lw_config))
+    problems.append(check_ttn_lw_config(ttn_lw_config, is_snap))
     if problems[-1] is None:
-        problems.append(check_ttn_lw_cli(typing.cast(str, ttn_lw_config), run))
+        problems.append(check_ttn_lw_cli(ttn_lw_config, run))
     problems.append(check_docker(run))
     problems.append(check_glab(repo_host(repo_url), run))
     if apply:

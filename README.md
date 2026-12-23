@@ -115,12 +115,11 @@ Once on each machine, and again whenever a run says to:
 uv run ttn_mass_provision --setup
 ```
 
-Setup asks for what the env file, `~/.config/ttn_mass_provision/env` (under `$XDG_CONFIG_HOME` if that is set; another file with `--env-file`), lacks, and saves it there with mode 600:
+If the env file, `~/.config/ttn_mass_provision/env` (under `$XDG_CONFIG_HOME` if that is set; another file with `--env-file`), lacks `MLINUX_PASSWORD`, setup asks for the mLinux password twice, without echo, and saves it there with mode 600.
 
-* `MLINUX_PASSWORD`, the mLinux password, typed twice without echo;
-* `TTN_LW_CONFIG`, the `ttn-lw-cli` config file (default `~/ttn-lw-cli/ttn-lw-cli.yml`). If the file doesn't exist, setup creates it for the cluster you name (default `nam1`). The snap `ttn-lw-cli` can't read a file under a directory whose name starts with a dot, so setup refuses such a path.
+The `ttn-lw-cli` config file belongs to the ttn-multitech-cm tree: it is `ttn-lw-cli.yml` in the `--cm-dir` checkout. If that file doesn't exist, setup creates it with `ttn-lw-cli use` for the cluster you name (default `nam1`). The snap `ttn-lw-cli` can't read a file whose path has a name starting with a dot, so the checkout must not be under such a directory.
 
-It then logs `ttn-lw-cli` in (open the URL it prints, sign in, paste the code back) and `glab`, if they aren't, and makes the checks below. It can't load keys into the ssh agent; if the provisioning or operating key is missing, it says so, and you load it with `ssh-add` and run setup again. Setup asks only about what is missing, so it is safe to run at any time.
+Setup then logs `ttn-lw-cli` in (open the URL it prints, sign in, paste the code back) and `glab`, if they aren't, and makes the checks below. It can't load keys into the ssh agent; if the provisioning or operating key is missing, it says so, and you load it with `ssh-add` and run setup again. Setup asks only about what is missing, so it is safe to run at any time.
 
 ### Provisioning
 
@@ -130,11 +129,11 @@ In most cases, the following command will work:
 uv run ttn_mass_provision -v
 ```
 
-Before it changes anything, the program checks that `TTN_LW_CONFIG` names a file and `ttn-lw-cli` is logged in with it, that Docker runs, that `glab` is logged in to the org repo's host, and (unless `--no-apply`) that the ssh agent holds a provisioning key and an operating key (read from a shallow clone of the org repo). If any check fails, it lists what to do and stops. `--noop` skips the checks.
+Before it changes anything, the program checks that `ttn-lw-cli.yml` exists in the ttn-multitech-cm tree and `ttn-lw-cli` is logged in with it, that Docker runs, that `glab` is logged in to the org repo's host, and (unless `--no-apply`) that the ssh agent holds a provisioning key and an operating key (read from a shallow clone of the org repo). If any check fails, it lists what to do and stops. `--noop` skips the checks.
 
 Messages containing the string "ERROR:" indicate that something has gone wrong and that the program didn't work. If you can't figure out why you're getting an error, try adding the `--debug` option to the command line.
 
-The program refuses the env file if group or others have any access to it. It takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the env file, then a prompt (without echo) when run from a terminal. `TTN_LW_CONFIG` in the environment overrides the env file's; the program passes it to `seed-gateway-state.sh` and `bin/run`. Avoid `--password`: shell history and `ps` show it, and the initial mLinux password is the same on every gateway.
+The program refuses the env file if group or others have any access to it. It takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the env file, then a prompt (without echo) when run from a terminal. The program sets `TTN_LW_CONFIG` to the absolute path of `ttn-lw-cli.yml` in the ttn-multitech-cm tree for `seed-gateway-state.sh` and `bin/run`. If `TTN_LW_CONFIG` in the environment or the env file names a different file, the program refuses to run and names both files. Avoid `--password`: shell history and `ps` show it, and the initial mLinux password is the same on every gateway.
 
 ## Important gotchas
 

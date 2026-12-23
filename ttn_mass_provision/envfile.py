@@ -4,9 +4,8 @@
 #
 # Function:
 #       Read and update the env file of KEY=VALUE lines that holds this
-#       program's settings and secrets (the mLinux password, the
-#       ttn-lw-cli config file), so that nothing has to be set in the
-#       shell or typed on the command line.
+#       program's secrets (the mLinux password), so that nothing has
+#       to be set in the shell or typed on the command line.
 #
 # Copyright notice and license:
 #       See LICENSE.md
@@ -21,7 +20,6 @@ import os
 import pathlib
 
 #### the variable that names the ttn-lw-cli config file ####
-TTN_LW_CONFIG_VAR = "TTN_LW_CONFIG"
 
 class Error(Exception):
     """ raised for an env file that group or others can access """
@@ -105,9 +103,5 @@ def update_env_file(path: pathlib.Path, values: dict[str, str]) -> None:
     with os.fdopen(fd, "w") as f:
         f.write("\n".join(lines) + "\n")
     os.replace(temp, path)
-
-def find_ttn_lw_config(env_file: pathlib.Path, environ=os.environ) -> str | None:
-    """Return TTN_LW_CONFIG from the environment, else from env_file, else None."""
-    return environ.get(TTN_LW_CONFIG_VAR) or read_env_file(env_file).get(TTN_LW_CONFIG_VAR) or None
 
 ### end of file ###
