@@ -63,8 +63,9 @@ class World:
             self.glab_ok = True
         return 0
 
-    def interview(self, env_file: pathlib.Path, config: pathlib.Path, is_snap=True) -> Interview:
-        return Interview(env_file, config, REPO, [KEY], ask=self.ask,
+    def interview(self, env_file: pathlib.Path, config: pathlib.Path, is_snap=True,
+                  environ_config: str | None = None) -> Interview:
+        return Interview(env_file, config, environ_config, REPO, [KEY], ask=self.ask,
                          ask_secret=self.ask_secret, run=self.run, interact=self.interact,
                          is_snap=is_snap, out=self.output.append,
                          fetch_keys=lambda url, run: [OPKEY])
@@ -139,3 +140,32 @@ def test_refuses_open_env_file(tmp_path: pathlib.Path, config: pathlib.Path):
     w = World(tmp_path)
     assert w.interview(env_file, config).run() == 1
     assert "chmod 600" in w.output[0]
+
+def test_saves_config_from_environment(tmp_path: pathlib.Path, config: pathlib.Path):
+    w = World(tmp_path, secrets=["pw", "pw"])
+    env_file = tmp_path / "env"
+    assert w.interview(env_file, config, environ_config=str(config)).run() == 0
+    assert read_env_file(env_file) == {"MLINUX_PASSWORD": "pw", "TTN_LW_CONFIG": str(config)}
+    assert w.interactions == []
+
+def test_environment_replaces_saved_config(tmp_path: pathlib.Path, config: pathlib.Path):
+    env_file = tmp_path / "env"
+    env_file.write_text("MLINUX_PASSWORD=pw\nTTN_LW_CONFIG=/old/ttn-lw-cli.yml\n")
+    env_file.chmod(0o600)
+    w = World(tmp_path, answers=[""])
+    assert w.interview(env_file, config, environ_config=str(config)).run() == 0
+    assert read_env_file(env_file)["TTN_LW_CONFIG"] == str(config)
+
+def test_default_config_not_saved(tmp_path: pathlib.Path, config: pathlib.Path):
+    w = World(tmp_path, secrets=["pw", "pw"])
+    env_file = tmp_path / "env"
+    assert w.interview(env_file, config).run() == 0
+    assert read_env_file(env_file) == {"MLINUX_PASSWORD": "pw"}
+
+def test_creates_config_named_by_environment(tmp_path: pathlib.Path):
+    config = tmp_path / "elsewhere" / "ttn-lw-cli.yml"
+    config.parent.mkdir()
+    w = World(tmp_path, answers=[""], secrets=["pw", "pw"], logged_in=False)
+    assert w.interview(tmp_path / "env", config, environ_config=str(config)).run() == 0
+    assert config.is_file()
+    assert w.interactions[0][2].parent == config.parent

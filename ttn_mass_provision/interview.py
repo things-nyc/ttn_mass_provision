@@ -4,9 +4,9 @@
 #
 # Function:
 #       The --setup interview: ask for the mLinux password if the env
-#       file lacks it, and write it there; create the ttn-lw-cli config
-#       in the ttn-multitech-cm tree if it is missing; log ttn-lw-cli
-#       and glab in if needed; then run the same checks a provisioning
+#       file lacks it, and write it there; save TTN_LW_CONFIG from the
+#       environment there too; create the ttn-lw-cli config if it is
+#       missing; log ttn-lw-cli and glab in if needed; then run the same checks a provisioning
 #       run makes. Run it again at any time; it asks only about what is
 #       missing.
 #
@@ -35,7 +35,8 @@ from .password import ENV_VAR as PASSWORD_ENV_VAR
 DEFAULT_CLUSTER = "nam1"
 
 class Interview():
-    def __init__(self, env_file: pathlib.Path, ttn_lw_config: pathlib.Path, repo_url: str,
+    def __init__(self, env_file: pathlib.Path, ttn_lw_config: pathlib.Path,
+                 environ_ttn_lw_config: str | None, repo_url: str,
                  authorized_keys: list[str], /,
                  ask: typing.Callable[[str], str] = input,
                  ask_secret: typing.Callable[[str], str] = getpass.getpass,
@@ -45,7 +46,11 @@ class Interview():
                  out: typing.Callable[[str], None] = print,
                  fetch_keys: typing.Callable[[str, preflight.Runner], list[str] | None] = preflight.fetch_org_root_keys):
         self.env_file = env_file
+        # the config this run uses (environment, env file, or the default
+        # in the ttn-multitech-cm tree), and TTN_LW_CONFIG from the
+        # environment, if set, which setup saves in the env file.
         self.ttn_lw_config = ttn_lw_config
+        self.environ_ttn_lw_config = environ_ttn_lw_config
         self.repo_url = repo_url
         self.authorized_keys = authorized_keys
         self.ask = ask
@@ -125,6 +130,8 @@ class Interview():
         password = self._password(saved)
         if password is not None:
             updates[PASSWORD_ENV_VAR] = password
+        if self.environ_ttn_lw_config and saved.get(preflight.TTN_LW_CONFIG_VAR) != str(self.ttn_lw_config):
+            updates[preflight.TTN_LW_CONFIG_VAR] = str(self.ttn_lw_config)
         if updates:
             try:
                 update_env_file(self.env_file, updates)
@@ -132,6 +139,8 @@ class Interview():
                 self.out(str(e))
                 return 1
             self.out(f"Saved {', '.join(updates)} in {self.env_file}.")
+            if preflight.TTN_LW_CONFIG_VAR in updates:
+                self.out(f"{preflight.TTN_LW_CONFIG_VAR} is {updates[preflight.TTN_LW_CONFIG_VAR]}.")
 
         config = self.ttn_lw_config
         if self._create_ttn_lw_config() and preflight.check_ttn_lw_cli(config, self.run_check):
@@ -155,11 +164,12 @@ class Interview():
         self.out("Setup is complete; every check passed.")
         return 0
 
-def run_setup(env_file: pathlib.Path, ttn_lw_config: pathlib.Path, repo_url: str,
+def run_setup(env_file: pathlib.Path, ttn_lw_config: pathlib.Path,
+              environ_ttn_lw_config: str | None, repo_url: str,
               authorized_keys: list[str]) -> int:
     if not sys.stdin.isatty():
         print("--setup asks questions; run it from a terminal.")
         return 1
-    return Interview(env_file, ttn_lw_config, repo_url, authorized_keys).run()
+    return Interview(env_file, ttn_lw_config, environ_ttn_lw_config, repo_url, authorized_keys).run()
 
 ### end of file ###

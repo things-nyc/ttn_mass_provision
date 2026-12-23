@@ -74,15 +74,17 @@ def test_ttn_lw_config_path(tmp_path):
     (tmp_path / "link").symlink_to(tmp_path / "real")
     assert preflight.ttn_lw_config_path(tmp_path / "link") == tmp_path / "real" / "ttn-lw-cli.yml"
 
-def test_conflicting_ttn_lw_config(tmp_path):
-    expected = tmp_path / "cm" / "ttn-lw-cli.yml"
-    (tmp_path / "cm").mkdir()
-    (tmp_path / "alias").symlink_to(tmp_path / "cm")
-    ok = {"the environment": str(tmp_path / "alias" / "ttn-lw-cli.yml"), "env": None}
-    assert preflight.conflicting_ttn_lw_config(expected, ok) is None
-    assert preflight.conflicting_ttn_lw_config(expected, {"the environment": ""}) is None
-    p = preflight.conflicting_ttn_lw_config(expected, {"the environment": "/elsewhere/x.yml"})
-    assert p is not None and "/elsewhere/x.yml" in p and str(expected) in p
+def test_choose_ttn_lw_config(tmp_path):
+    cm = tmp_path / "cm"
+    cm.mkdir()
+    env = {"TTN_LW_CONFIG": "/from/env.yml"}
+    saved = {"TTN_LW_CONFIG": "/from/file.yml"}
+    assert preflight.choose_ttn_lw_config(cm, env, saved) == pathlib.Path("/from/env.yml")
+    assert preflight.choose_ttn_lw_config(cm, {}, saved) == pathlib.Path("/from/file.yml")
+    assert preflight.choose_ttn_lw_config(cm, {"TTN_LW_CONFIG": ""}, {}) == cm / "ttn-lw-cli.yml"
+    # a relative value becomes absolute
+    rel = preflight.choose_ttn_lw_config(cm, {"TTN_LW_CONFIG": "x.yml"}, {})
+    assert rel.is_absolute() and rel.name == "x.yml"
 
 def test_not_logged_in(config):
     (p,) = preflight.run_checks(config, REPO, [KEY], apply=True,

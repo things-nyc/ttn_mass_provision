@@ -221,7 +221,7 @@ class App():
                         """)
         group.add_argument("--env-file",
                         dest="env_file", default=default_env_file(), type=pathlib.Path,
-                        help=f"File of KEY=VALUE lines to read {PASSWORD_ENV_VAR} from; group and others must have no access to it (default %(default)s).")
+                        help=f"File of KEY=VALUE lines to read {PASSWORD_ENV_VAR} and {preflight.TTN_LW_CONFIG_VAR} from; group and others must have no access to it (default %(default)s).")
         group.add_argument("--address", "-A",
                         dest="address", default=Constants.DEFAULT_IP_ADDRESS,
                         help="IP address of the network holding the Conduits, as IpV4 addr/bits (default %(default)s).")
@@ -263,18 +263,13 @@ class App():
         if options.debug:
             options.verbose = options.debug
 
-        # the ttn-lw-cli config is the one in the ttn-multitech-cm tree;
-        # refuse to run if TTN_LW_CONFIG names another.
-        options.ttn_lw_config = preflight.ttn_lw_config_path(options.cm_dir)
+        # the ttn-lw-cli config: TTN_LW_CONFIG from the environment, else
+        # from the env file, else ttn-lw-cli.yml in the ttn-multitech-cm tree.
         try:
             saved = read_env_file(options.env_file)
         except EnvFileError as e:
             parser.error(str(e))
-        conflict = preflight.conflicting_ttn_lw_config(options.ttn_lw_config, {
-            "the environment": os.environ.get(preflight.TTN_LW_CONFIG_VAR),
-            str(options.env_file): saved.get(preflight.TTN_LW_CONFIG_VAR)})
-        if conflict:
-            parser.error(conflict)
+        options.ttn_lw_config = preflight.choose_ttn_lw_config(options.cm_dir, os.environ, saved)
 
         if options.setup:
             # the interview reads and writes the env file itself
@@ -624,8 +619,8 @@ class App():
         return True
 
     # the environment Cm adds for bin/run and seed-gateway-state.sh:
-    # TTN_LW_CONFIG naming the config in the ttn-multitech-cm tree, so
-    # it needn't be set in the shell.
+    # TTN_LW_CONFIG naming the config this run uses, so it needn't be
+    # set in the shell.
     def cm_env(self) -> dict[str, str]:
         return {preflight.TTN_LW_CONFIG_VAR: str(self.args.ttn_lw_config)}
 
@@ -667,6 +662,7 @@ class App():
 
         if options.setup:
             return run_setup(options.env_file, options.ttn_lw_config,
+                             os.environ.get(preflight.TTN_LW_CONFIG_VAR),
                              self.organization.repo_url, self.authorized_keys)
 
         if not options.noop:

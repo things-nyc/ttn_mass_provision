@@ -4,8 +4,9 @@
 #
 # Function:
 #       Read and update the env file of KEY=VALUE lines that holds this
-#       program's secrets (the mLinux password), so that nothing has
-#       to be set in the shell or typed on the command line.
+#       program's settings and secrets (the mLinux password, the
+#       ttn-lw-cli config file), so that nothing has to be set in the
+#       shell or typed on the command line.
 #
 # Copyright notice and license:
 #       See LICENSE.md

@@ -117,7 +117,7 @@ uv run ttn_mass_provision --setup
 
 If the env file, `~/.config/ttn_mass_provision/env` (under `$XDG_CONFIG_HOME` if that is set; another file with `--env-file`), lacks `MLINUX_PASSWORD`, setup asks for the mLinux password twice, without echo, and saves it there with mode 600.
 
-The `ttn-lw-cli` config file belongs to the ttn-multitech-cm tree: it is `ttn-lw-cli.yml` in the `--cm-dir` checkout. If that file doesn't exist, setup creates it with `ttn-lw-cli use` for the cluster you name (default `nam1`). The snap `ttn-lw-cli` can't read a file whose path has a name starting with a dot, so the checkout must not be under such a directory.
+The `ttn-lw-cli` config file is the first of these that is set: `TTN_LW_CONFIG` in the environment, `TTN_LW_CONFIG` in the env file, or `ttn-lw-cli.yml` in the `--cm-dir` checkout. If `TTN_LW_CONFIG` is set in the environment, setup saves it, as an absolute path, in the env file, so later runs use it without the variable set. If the file doesn't exist, setup creates it with `ttn-lw-cli use` for the cluster you name (default `nam1`). The snap `ttn-lw-cli` can't read a file whose path has a name starting with a dot, so the checks report such a path.
 
 Setup then logs `ttn-lw-cli` in (open the URL it prints, sign in, paste the code back) and `glab`, if they aren't, and makes the checks below. It can't load keys into the ssh agent; if the provisioning or operating key is missing, it says so, and you load it with `ssh-add` and run setup again. Setup asks only about what is missing, so it is safe to run at any time.
 
@@ -129,11 +129,11 @@ In most cases, the following command will work:
 uv run ttn_mass_provision -v
 ```
 
-Before it changes anything, the program checks that `ttn-lw-cli.yml` exists in the ttn-multitech-cm tree and `ttn-lw-cli` is logged in with it, that Docker runs, that `glab` is logged in to the org repo's host, and (unless `--no-apply`) that the ssh agent holds a provisioning key and an operating key (read from a shallow clone of the org repo). If any check fails, it lists what to do and stops. `--noop` skips the checks.
+Before it changes anything, the program checks that the `ttn-lw-cli` config file exists and `ttn-lw-cli` is logged in with it, that Docker runs, that `glab` is logged in to the org repo's host, and (unless `--no-apply`) that the ssh agent holds a provisioning key and an operating key (read from a shallow clone of the org repo). If any check fails, it lists what to do and stops. `--noop` skips the checks.
 
 Messages containing the string "ERROR:" indicate that something has gone wrong and that the program didn't work. If you can't figure out why you're getting an error, try adding the `--debug` option to the command line.
 
-The program refuses the env file if group or others have any access to it. It takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the env file, then a prompt (without echo) when run from a terminal. The program sets `TTN_LW_CONFIG` to the absolute path of `ttn-lw-cli.yml` in the ttn-multitech-cm tree for `seed-gateway-state.sh` and `bin/run`. If `TTN_LW_CONFIG` in the environment or the env file names a different file, the program refuses to run and names both files. Avoid `--password`: shell history and `ps` show it, and the initial mLinux password is the same on every gateway.
+The program refuses the env file if group or others have any access to it. It takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the env file, then a prompt (without echo) when run from a terminal. The program passes the config file's absolute path as `TTN_LW_CONFIG` to `seed-gateway-state.sh` and `bin/run`. Avoid `--password`: shell history and `ps` show it, and the initial mLinux password is the same on every gateway.
 
 ## Important gotchas
 

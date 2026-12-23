@@ -39,23 +39,20 @@ TTN_LW_CONFIG_VAR = "TTN_LW_CONFIG"
 TTN_LW_CONFIG_NAME = "ttn-lw-cli.yml"
 
 def ttn_lw_config_path(cm_dir: pathlib.Path) -> pathlib.Path:
-    """Return the absolute path of the ttn-lw-cli config in cm_dir."""
+    """Return the default ttn-lw-cli config: ttn-lw-cli.yml in cm_dir, as an absolute path."""
     return pathlib.Path(os.path.realpath(cm_dir)) / TTN_LW_CONFIG_NAME
 
-def conflicting_ttn_lw_config(expected: pathlib.Path, sources: dict[str, str | None]) -> str | None:
-    """Return a message if any source names a config other than expected.
+def choose_ttn_lw_config(cm_dir: pathlib.Path, environ: typing.Mapping[str, str],
+                         saved: typing.Mapping[str, str]) -> pathlib.Path:
+    """Return the ttn-lw-cli config a run uses, as an absolute path.
 
-    sources maps a description ("the environment") to the TTN_LW_CONFIG
-    value found there, or None. bin/run and ttn-lw-cli would use a
-    TTN_LW_CONFIG from the environment, so a different file there means
-    the run would log in one way and register gateways another.
+    The first that is set: TTN_LW_CONFIG in environ, TTN_LW_CONFIG in
+    saved (the env file), ttn-lw-cli.yml in cm_dir.
     """
-    for where, value in sources.items():
-        if value and os.path.realpath(value) != os.path.realpath(expected):
-            return (f"{TTN_LW_CONFIG_VAR} in {where} names {value}, but ttn_mass_provision "
-                    f"uses {expected}, the file in the ttn-multitech-cm tree (--cm-dir); "
-                    f"unset {TTN_LW_CONFIG_VAR} or set it to {expected}")
-    return None
+    value = environ.get(TTN_LW_CONFIG_VAR) or saved.get(TTN_LW_CONFIG_VAR)
+    if value:
+        return pathlib.Path(os.path.realpath(pathlib.Path(value).expanduser()))
+    return ttn_lw_config_path(cm_dir)
 
 def ttn_lw_cli_is_snap() -> bool:
     where = shutil.which("ttn-lw-cli")
