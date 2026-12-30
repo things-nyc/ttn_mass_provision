@@ -20,7 +20,7 @@ uv lock --upgrade                         # or: make lock
 uv build                                  # or: make build; output in dist/
 ```
 
-`uv run pytest` runs the tests in `tests/`, which cover the inventory edits in `orgrepo.py`, the env file (`envfile.py`, `password.py`), and, with stand-ins for the commands and prompts, `cm.py`, `preflight.py` and the `--setup` interview. There is no linter configuration. A real run needs Conduits on the local network and an ssh agent that can log in to the jumphost and `sudo` there; `--help` and `--version` are the only checks possible without them.
+`uv run pytest` runs the tests in `tests/`, which cover the inventory edits in `orgrepo.py`, the env file (`envfile.py`, `password.py`), `Conduit.remove_dangling_link()` (run in a local shell), and, with stand-ins for the commands and prompts, `cm.py`, `preflight.py` and the `--setup` interview. There is no linter configuration. A real run needs Conduits on the local network and an ssh agent that can log in to the jumphost and `sudo` there; `--help` and `--version` are the only checks possible without them.
 
 The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the local host, so a full run needs Linux or macOS. `-M` (`--manual`) skips that search.
 
@@ -33,7 +33,7 @@ The arp-based Conduit search runs a `sh` loop of `ping` plus `arp -an` on the lo
 3. check ssh login to each Conduit (`-S` skips failures instead of stopping);
 4. read MAC, product ID (`mts-io-sysfs show product-id`), ssh host key, and LoRa EUI-64 from each Conduit;
 5. on the jumphost, create the org's gateway group and one user per Conduit, named `{org prefix}{mac}`, with the Conduit's host key in its `authorized_keys`;
-6. on each Conduit, install `ssh_tunnel` as `/etc/init.d/ssh_tunnel`, write `/etc/default/ssh_tunnel`, add `conduit_authorized_keys.pub` to root's keys under `/var/config/home/root/.ssh`, and start the tunnel;
+6. on each Conduit, install `ssh_tunnel` as `/etc/init.d/ssh_tunnel`, write `/etc/default/ssh_tunnel` (first removing either path if it is a link whose target is missing, as after a factory reset empties `/var/config`), add `conduit_authorized_keys.pub` to root's keys under `/var/config/home/root/.ssh`, and start the tunnel;
 7. record the gateways in the org's inventory repository (`orgrepo.py`): clone `repo_url` into `--workdir` or a temporary directory, write `host_vars` from `hostvars_template.yml` and the `hosts` line, then commit, push a branch `mass-provision/<hash of the hostnames>` and open a merge request with `glab`. `--noop` commits in the clone but doesn't push.
 8. seed each gateway's record on the jumphost (`seed-gateway-state.sh -f` from `--tools-dir`), then run `bin/run make TARGET=<gateways> apply` in `--cm-dir`, both with `TTN_ORG` set to the clone, so they see the merge request's branch before it merges (`cm.py`). `--no-apply` stops after the seed; `--noop` skips both.
 9. merge the merge request (`OrgRepo.merge()`: `glab mr merge <branch> --sha <HEAD>`, which waits for the org repo's pipeline), unless the apply failed. The org repo's master is the record of provisioned gateways; there is no review step, since the person running the tool may be the only one awake.
