@@ -282,6 +282,15 @@ class Conduit():
             return False
         return True
 
+    def remove_dangling_link(self, path: str | pathlib.Path) -> bool:
+        # A factory reset empties /var/config, so links the playbook made
+        # from the root filesystem into /var/config point at nothing; a
+        # redirect through such a link fails. Remove the link only when
+        # its target is missing; a live link or a file is left alone.
+        safepath = shlex.quote(str(path))
+        script = f"if [ -L {safepath} ] && [ ! -e {safepath} ]; then rm -f {safepath}; fi"
+        return self.simplecmd("sh -c " + shlex.quote(script))
+
     # the worker
     def setup_jumphost_tunnel(self, jumphost: Jumphost, authorized_keys: list[str]) -> bool:
         if not self.set_date_using_ntp():
@@ -350,6 +359,8 @@ class Conduit():
             ]
 
         default_tunnel_config=pathlib.Path("/etc/default/ssh_tunnel")
+        if not self.remove_dangling_link(default_tunnel_config):
+            return False
         cmd = "sh -c " + shlex.quote("printf '%s\n' >" + str(default_tunnel_config) + " " + shlex.join(ssh_tunnel_lines))
         if not self.simplecmd(cmd):
             return False
@@ -361,6 +372,8 @@ class Conduit():
 
         # copy the ssh tunnel file.
         default_tunnel_script=pathlib.Path("/etc/init.d/ssh_tunnel")
+        if not self.remove_dangling_link(default_tunnel_script):
+            return False
         cmd = "sh -c " + shlex.quote("printf '%s\n' >" + str(default_tunnel_script) + " " + shlex.join(self.settings["ssh_tunnel_script"]))
         if not self.simplecmd(cmd):
             return False
