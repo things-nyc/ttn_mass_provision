@@ -43,6 +43,7 @@ from .envfile import Error as EnvFileError, default_env_file, read_env_file
 from .password import ENV_VAR as PASSWORD_ENV_VAR, find_password
 from . import preflight
 from .interview import run_setup
+from . import reflash
 from .settings import Settings
 
 
@@ -234,6 +235,43 @@ class App():
                         help="skip any candidate gateway if not able to log in with SSH, rather than failing"
                         )
 
+        group = parser.add_argument_group("Reflash options")
+        group.add_argument("--reflash",
+                        dest="reflash", default=False,
+                        action='store_true',
+                        help="""
+                        Instead of provisioning, reflash one MTCDT's kernel and root filesystem
+                        from U-Boot over its serial console, erase its config partition, and boot it.
+                        Needs --serial, --tftp-root and --tftp-server.
+                        """)
+        group.add_argument("--serial",
+                        dest="serial",
+                        help="the board's serial console, e.g. /dev/ttyUSB1 (115200 8N1).")
+        group.add_argument("--tftp-root",
+                        dest="tftp_root", type=pathlib.Path,
+                        help=f"directory the bench TFTP server serves; the images go in its {reflash.TFTP_SUBDIR}/ subdirectory.")
+        group.add_argument("--tftp-server",
+                        dest="tftp_server",
+                        help="address of the TFTP server on the board's network, e.g. 192.168.4.200.")
+        group.add_argument("--board-ip",
+                        dest="board_ip",
+                        help="address U-Boot uses (default host .250 on the --tftp-server /24).")
+        group.add_argument("--image-url",
+                        dest="image_url", default=reflash.DEFAULT_IMAGE_URL,
+                        help=f"directory holding {reflash.UPGRADE_BIN} and md5sums.txt (default %(default)s).")
+        group.add_argument("--power-outlet",
+                        dest="power_outlet", type=int,
+                        help="power switch outlet the board is on; without it, you are asked to power-cycle the board.")
+        group.add_argument("--power-script",
+                        dest="power_script", default="~/bin/np05b",
+                        help="command that switches an outlet, run as SCRIPT off|on N (default %(default)s).")
+        group.add_argument("--boot-args",
+                        dest="boot_args", default="",
+                        help="kernel arguments added to bootargs for the first boot only (not saved), e.g. init=/sbin/init.")
+        group.add_argument("--console-log",
+                        dest="console_log", type=pathlib.Path,
+                        help="file for everything the console prints (default reflash-<time>.log in ~/.cache/ttn_mass_provision).")
+
         group = parser.add_argument_group("Provisioning options")
         group.add_argument("--organization",
                         dest="organization",
@@ -273,6 +311,15 @@ class App():
 
         if options.setup:
             # the interview reads and writes the env file itself
+            return options
+
+        if options.reflash:
+            # U-Boot needs no password
+            missing = [name for name, value in (("--serial", options.serial),
+                                                ("--tftp-root", options.tftp_root),
+                                                ("--tftp-server", options.tftp_server)) if not value]
+            if missing:
+                parser.error("--reflash needs " + ", ".join(missing))
             return options
 
         try:
@@ -649,9 +696,66 @@ class App():
     #################################
     # Run the app and return status #
     #################################
+    def run_reflash(self) -> int:
+        options = self.args
+        logger = self.logger
+        cache = pathlib.Path.home() / ".cache" / "ttn_mass_provision"
+
+        try:
+            image = reflash.fetch_image(options.image_url,
+                                        cache / re.sub(r"[^\w.-]+", "_", options.image_url),
+                                        logger)
+        except reflash.Error as e:
+            logger.error("%s", e)
+            return 1
+        sizes = {"uimage": image.uimage.stat().st_size, "rootfs": image.rootfs.stat().st_size}
+        board_ip = options.board_ip or reflash.default_board_ip(options.tftp_server)
+
+        if options.noop:
+            names = {"uimage": f"{reflash.TFTP_SUBDIR}/{image.uimage.name}",
+                     "rootfs": f"{reflash.TFTP_SUBDIR}/{image.rootfs.name}"}
+            logger.info("--noop: would stage %s and %s under %s, then send:",
+                        image.uimage.name, image.rootfs.name, options.tftp_root)
+            r = reflash.Reflasher(None, logger, noop=True)
+            r.flash(names, sizes, board_ip, options.tftp_server, rootfs_crc=0)
+            r.boot(options.boot_args)
+            return 0
+
+        try:
+            import serial
+            names = reflash.stage_image(image, options.tftp_root)
+            log_path = options.console_log or cache / time.strftime("reflash-%Y%m%d-%H%M%S.log")
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            logger.info("console log: %s", log_path)
+            with serial.Serial(options.serial, 115200, timeout=0.2) as port, open(log_path, "ab") as log:
+                r = reflash.Reflasher(reflash.Console(port, log, logger), logger)
+                if options.power_outlet is not None:
+                    reflash.power_cycle(options.power_script, options.power_outlet, logger)
+                else:
+                    print("Power-cycle the board now.", file=sys.stderr)
+                board = r.power_on_to_prompt()
+                logger.info("board: product-id %s, mac %s, hw-version %s",
+                            board.product_id, board.mac, board.hw_version)
+                r.flash(names, sizes, board_ip, options.tftp_server,
+                        rootfs_crc=reflash.padded_crc32(image.rootfs))
+                version = r.boot(options.boot_args)
+                logger.info("%s booted%s; provision it with a normal run",
+                            board.mac, f" mLinux {version}" if version else "")
+        except reflash.Error as e:
+            logger.error("%s", e)
+            logger.error("stopped; the board is where the console log ends (usually the U-Boot prompt)")
+            return 1
+        except OSError as e:
+            logger.error("%s", e)
+            return 1
+        return 0
+
     def run(self) -> int:
         options = self.args
         logger = self.logger
+
+        if options.reflash:
+            return self.run_reflash()
 
         if options.setup or not options.noop:
             try:
