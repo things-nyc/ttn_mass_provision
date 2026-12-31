@@ -26,6 +26,7 @@ dependencies = [
     "fabric >= 3.2.2",
     "invoke >= 2.2.0",
     "jsons >= 1.6.3",
+    "pyserial>=3.5",
 ]
 
 [project.scripts]

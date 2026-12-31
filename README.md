@@ -135,6 +135,19 @@ Messages containing the string "ERROR:" indicate that something has gone wrong a
 
 The program refuses the env file if group or others have any access to it. It takes the first password it finds: `--password`, then `MLINUX_PASSWORD` in the environment, then `MLINUX_PASSWORD` in the env file, then a prompt (without echo) when run from a terminal. The program passes the config file's absolute path as `TTN_LW_CONFIG` to `seed-gateway-state.sh` and `bin/run`. Avoid `--password`: shell history and `ps` show it, and the initial mLinux password is the same on every gateway.
 
+### Reflashing an MTCDT
+
+`--reflash` rewrites one MTCDT's kernel and root filesystem from U-Boot, over the board's serial console (the Exar USB port, 115200 8N1), with images served by a TFTP server on the board's network. It needs no password and doesn't provision; after it, provision the board with a normal run.
+
+```bash
+uv run ttn_mass_provision --reflash -v --serial /dev/ttyUSB1 \
+    --tftp-root /srv/tftp-bench --tftp-server 192.168.4.200 --power-outlet 3
+```
+
+It downloads `ttni-base-image-mtcdt-upgrade.bin` from `--image-url` (default the TTN mLinux 5.3.31 MTCDT image) into `~/.cache/ttn_mass_provision`, checks it against `md5sums.txt`, and copies `uImage.bin` and `rootfs.jffs2` into `ttn_mass_provision/` under `--tftp-root`. It then power-cycles the board (with `--power-outlet N`, by running `--power-script off N` and `on N`; without it, it asks you to), stops autoboot, refuses a board whose banner doesn't say MTCDT, loads and writes the kernel (NAND 0x200000) and root filesystem (0x1800000), reads the root filesystem back and checks its CRC-32, erases the config partition (0x800000), saves U-Boot's environment, boots, and waits for a login prompt. `--boot-args` adds kernel arguments for that first boot only, without saving them (for example `--boot-args init=/sbin/init`, which makes the kernel say why init fails). Close any terminal program holding the serial port first. The console output goes to `reflash-<time>.log` beside the image (`--console-log` to change). `--noop` prints the U-Boot commands without touching the board.
+
+It stops at the first unexpected answer from U-Boot, usually leaving the board at the U-Boot prompt. It doesn't rewrite the bootloaders (AT91Bootstrap and U-Boot), and doesn't handle the MTCAP.
+
 ## Important gotchas
 
 1. If you activate `.venv` and run `python -m ttn_mass_provision` instead of `uv run`, use `python`, not `python3`. Some virtual environments replace `python` but not `python3`, so `python3` runs the system Python, which lacks the dependencies.
